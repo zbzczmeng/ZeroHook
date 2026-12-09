@@ -2565,7 +2565,7 @@ $AppBuildLabel          = "v$AppDisplayVersion"
 # ZeroHook checks this GitHub repository's Releases for a newer version. Stable builds only see
 # stable releases; a pre-release build (beta) also sees newer pre-releases. Nothing is installed
 # without the user clicking Yes. Tag releases like v1.1.2 or v1.1.2-beta1 and attach ZeroHook.exe.
-$UpdateRepo             = "GS-ZeroHook/ZeroHook"
+$UpdateRepo             = "zbzczmeng/ZeroHook"
 $UpdateCheckHours       = 6
 # Auto-Run checks for a new version at sign-in at most this often (only with "Install updates automatically" ticked)
 $AutoRunUpdateHours     = 12
@@ -6720,6 +6720,1363 @@ function Get-HostRuntimeInfo {
 # -CheckText adds a tick box above the buttons; -CheckState is an object whose Checked says how the box starts and,
 # after the main button is clicked, how the user left it.
 # Falls back to the Windows message box if the dialog cannot be shown (there the box keeps its starting state).
+# --- UI LOCALIZATION (zh-CN fork; presentation strings only) ---
+# Keep this catalog embedded so both the standalone script and EXE work without external files.
+$Script:ZhUiCatalog = $null
+$Script:ZhUiCulture = $null
+function Get-ZeroHookUiPreference {
+    try {
+        $settings = Read-ZeroHookSettings
+        if ($settings -and $settings.PSObject.Properties['UiLanguage']) {
+            $value = [string]$settings.UiLanguage
+            if ($value -in @('Auto','en-US','zh-CN')) { return $value }
+        }
+    } catch { }
+    return 'Auto'
+}
+function Get-ZeroHookUiCulture {
+    if (-not $Script:ZhUiCulture) {
+        $pref = Get-ZeroHookUiPreference
+        if ($pref -eq 'Auto') {
+            $culture = [Globalization.CultureInfo]::CurrentUICulture.Name
+            $pref = if ($culture -match '^zh-(CN|SG|Hans)(-|$)') { 'zh-CN' } else { 'en-US' }
+        }
+        $Script:ZhUiCulture = $pref
+    }
+    return $Script:ZhUiCulture
+}
+function Get-ZeroHookUiText {
+    param([AllowEmptyString()][string]$Text)
+    if (-not $Text -or (Get-ZeroHookUiCulture) -ne 'zh-CN') { return $Text }
+    if ($null -eq $Script:ZhUiCatalog) {
+        $Script:ZhUiCatalog = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        $catalogJson = @'
+[
+  {
+    "en": "Overlay & app FPS cost",
+    "zh": "\u8986\u76d6\u5c42\u53ca\u5e94\u7528\u7684\u5e27\u7387\u5f00\u9500"
+  },
+  {
+    "en": "Start menu shortcut",
+    "zh": "\u5f00\u59cb\u83dc\u5355\u5feb\u6377\u65b9\u5f0f"
+  },
+  {
+    "en": "Check for updates on start",
+    "zh": "\u542f\u52a8\u65f6\u68c0\u67e5\u66f4\u65b0"
+  },
+  {
+    "en": "Install updates automatically",
+    "zh": "\u81ea\u52a8\u5b89\u88c5\u66f4\u65b0"
+  },
+  {
+    "en": "Guide",
+    "zh": "\u4f7f\u7528\u6307\u5357"
+  },
+  {
+    "en": "How ZeroHook works and everything it can block",
+    "zh": "\u4e86\u89e3 ZeroHook \u7684\u5de5\u4f5c\u539f\u7406\u53ca\u53ef\u62e6\u622a\u7684\u9879\u76ee"
+  },
+  {
+    "en": "Patch notes",
+    "zh": "\u66f4\u65b0\u65e5\u5fd7"
+  },
+  {
+    "en": "What's new in this version",
+    "zh": "\u67e5\u770b\u6b64\u7248\u672c\u7684\u65b0\u529f\u80fd"
+  },
+  {
+    "en": "Share System Scan",
+    "zh": "\u5206\u4eab\u7cfb\u7edf\u626b\u63cf"
+  },
+  {
+    "en": "Diagnostics \u25be",
+    "zh": "\u8bca\u65ad \u25be"
+  },
+  {
+    "en": "Bug reports, logs, debug mode and profile export/import",
+    "zh": "\u9519\u8bef\u62a5\u544a\u3001\u65e5\u5fd7\u3001\u8c03\u8bd5\u6a21\u5f0f\u53ca\u914d\u7f6e\u5bfc\u5165\u5bfc\u51fa"
+  },
+  {
+    "en": "BUG REPORTS",
+    "zh": "\u9519\u8bef\u62a5\u544a"
+  },
+  {
+    "en": "For bug reports. GS may ask you for these.",
+    "zh": "\u7528\u4e8e\u62a5\u544a\u9519\u8bef\uff0c\u4f5c\u8005 GS \u53ef\u80fd\u9700\u8981\u8fd9\u4e9b\u8d44\u6599\u3002"
+  },
+  {
+    "en": "Save Report",
+    "zh": "\u4fdd\u5b58\u62a5\u544a"
+  },
+  {
+    "en": "Open Logs",
+    "zh": "\u6253\u5f00\u65e5\u5fd7"
+  },
+  {
+    "en": "Open the ZeroHook logs folder",
+    "zh": "\u6253\u5f00 ZeroHook \u65e5\u5fd7\u6587\u4ef6\u5939"
+  },
+  {
+    "en": "Debug Mode",
+    "zh": "\u8c03\u8bd5\u6a21\u5f0f"
+  },
+  {
+    "en": "PROFILE BACKUP",
+    "zh": "\u914d\u7f6e\u5907\u4efd"
+  },
+  {
+    "en": "Export Profile...",
+    "zh": "\u5bfc\u51fa\u914d\u7f6e..."
+  },
+  {
+    "en": "Import Profile...",
+    "zh": "\u5bfc\u5165\u914d\u7f6e..."
+  },
+  {
+    "en": "Load a saved ZeroHook profile JSON (skips apps not installed on this PC)",
+    "zh": "\u8f7d\u5165\u5df2\u4fdd\u5b58\u7684 ZeroHook JSON \u914d\u7f6e\uff08\u8df3\u8fc7\u672c\u673a\u672a\u5b89\u88c5\u7684\u5e94\u7528\uff09"
+  },
+  {
+    "en": "Check GitHub for a newer ZeroHook",
+    "zh": "\u5728 GitHub \u68c0\u67e5 ZeroHook \u65b0\u7248\u672c"
+  },
+  {
+    "en": "Check for updates",
+    "zh": "\u68c0\u67e5\u66f4\u65b0"
+  },
+  {
+    "en": "Checking for updates...",
+    "zh": "\u6b63\u5728\u68c0\u67e5\u66f4\u65b0..."
+  },
+  {
+    "en": "Update available",
+    "zh": "\u6709\u53ef\u7528\u66f4\u65b0"
+  },
+  {
+    "en": "Bloat and overlay blocker with live game DLL hook detection",
+    "zh": "\u540e\u53f0\u5197\u4f59\u9879\u53ca\u8986\u76d6\u5c42\u62e6\u622a\u5de5\u5177\uff0c\u652f\u6301\u5b9e\u65f6\u6e38\u620f DLL Hook \u68c0\u6d4b"
+  },
+  {
+    "en": "Bloat & Overlay Blocker",
+    "zh": "\u540e\u53f0\u4e0e\u8986\u76d6\u5c42\u62e6\u622a"
+  },
+  {
+    "en": "TOTAL",
+    "zh": "\u603b\u89c8"
+  },
+  {
+    "en": "SCANNING...",
+    "zh": "\u626b\u63cf\u4e2d..."
+  },
+  {
+    "en": "STARTUP AUTO-BLOCK",
+    "zh": "\u542f\u52a8\u65f6\u81ea\u52a8\u62e6\u622a"
+  },
+  {
+    "en": "Click for task details",
+    "zh": "\u70b9\u51fb\u67e5\u770b\u4efb\u52a1\u8be6\u60c5"
+  },
+  {
+    "en": "OVERLAY & CAPTURE HOOKS",
+    "zh": "\u8986\u76d6\u5c42\u53ca\u5f55\u5236 Hook"
+  },
+  {
+    "en": "VULKAN LAYERS",
+    "zh": "Vulkan \u5c42"
+  },
+  {
+    "en": "Implicit layers loaded into Vulkan games",
+    "zh": "Vulkan \u6e38\u620f\u52a0\u8f7d\u7684\u9690\u5f0f\u5c42"
+  },
+  {
+    "en": "\u21bb Reapply",
+    "zh": "\u21bb \u91cd\u65b0\u5e94\u7528"
+  },
+  {
+    "en": "RGB, UTILITY & AI SERVICES",
+    "zh": "RGB\u3001\u5de5\u5177\u53ca AI \u670d\u52a1"
+  },
+  {
+    "en": "STARTUP APPS & TASKS",
+    "zh": "\u542f\u52a8\u5e94\u7528\u53ca\u4efb\u52a1"
+  },
+  {
+    "en": "Run keys, shortcuts and tasks",
+    "zh": "Run \u6ce8\u518c\u8868\u9879\u3001\u5feb\u6377\u65b9\u5f0f\u53ca\u4efb\u52a1"
+  },
+  {
+    "en": "WINDOWS & BROWSER SETTINGS",
+    "zh": "Windows \u53ca\u6d4f\u89c8\u5668\u8bbe\u7f6e"
+  },
+  {
+    "en": "Policies, Steam web views and tweaks",
+    "zh": "\u7b56\u7565\u3001Steam \u7f51\u9875\u89c6\u56fe\u53ca\u4f18\u5316\u9879"
+  },
+  {
+    "en": "Block Everything",
+    "zh": "\u5168\u9762\u62e6\u622a"
+  },
+  {
+    "en": "Block Overlay Hooks Only",
+    "zh": "\u4ec5\u62e6\u622a\u8986\u76d6\u5c42 Hook"
+  },
+  {
+    "en": "Block Selected...",
+    "zh": "\u62e6\u622a\u9009\u4e2d\u9879..."
+  },
+  {
+    "en": "Exclusions List...",
+    "zh": "\u6392\u9664\u540d\u5355..."
+  },
+  {
+    "en": "Exclusions List",
+    "zh": "\u6392\u9664\u540d\u5355"
+  },
+  {
+    "en": "Choose items that must never be blocked",
+    "zh": "\u9009\u62e9\u7edd\u4e0d\u5e94\u62e6\u622a\u7684\u9879\u76ee"
+  },
+  {
+    "en": "Restore Everything",
+    "zh": "\u5168\u90e8\u6062\u590d"
+  },
+  {
+    "en": "Restore Selected...",
+    "zh": "\u6062\u590d\u9009\u4e2d\u9879..."
+  },
+  {
+    "en": "Block:",
+    "zh": "\u62e6\u622a\uff1a"
+  },
+  {
+    "en": "Steam Fossilize",
+    "zh": "Steam Fossilize"
+  },
+  {
+    "en": "What is Steam Fossilize?",
+    "zh": "\u4ec0\u4e48\u662f Steam Fossilize\uff1f"
+  },
+  {
+    "en": "Steam web helper",
+    "zh": "Steam \u7f51\u9875\u52a9\u624b"
+  },
+  {
+    "en": "AI services",
+    "zh": "AI \u670d\u52a1"
+  },
+  {
+    "en": "Telemetry",
+    "zh": "\u9065\u6d4b"
+  },
+  {
+    "en": "Windows extras",
+    "zh": "Windows \u9644\u52a0\u529f\u80fd"
+  },
+  {
+    "en": "Updaters",
+    "zh": "\u540e\u53f0\u66f4\u65b0\u7a0b\u5e8f"
+  },
+  {
+    "en": "Browser AI models",
+    "zh": "\u6d4f\u89c8\u5668 AI \u6a21\u578b"
+  },
+  {
+    "en": "Privacy",
+    "zh": "\u9690\u79c1"
+  },
+  {
+    "en": "Game Bar background",
+    "zh": "Game Bar \u540e\u53f0\u8fd0\u884c"
+  },
+  {
+    "en": "NVIDIA telemetry",
+    "zh": "NVIDIA \u9065\u6d4b"
+  },
+  {
+    "en": "AMD overlay",
+    "zh": "AMD \u8986\u76d6\u5c42"
+  },
+  {
+    "en": "Office push",
+    "zh": "Office \u63a8\u9001"
+  },
+  {
+    "en": "More:",
+    "zh": "\u66f4\u591a\uff1a"
+  },
+  {
+    "en": "RGB protector: Off",
+    "zh": "RGB \u706f\u5149\u4fdd\u62a4\uff1a\u5173\u95ed"
+  },
+  {
+    "en": "RGB protector: On",
+    "zh": "RGB \u706f\u5149\u4fdd\u62a4\uff1a\u5f00\u542f"
+  },
+  {
+    "en": "Windows tweaks: Off",
+    "zh": "Windows \u4f18\u5316\uff1a\u5173\u95ed"
+  },
+  {
+    "en": "Game Mode list",
+    "zh": "\u6e38\u620f\u6a21\u5f0f\u5217\u8868"
+  },
+  {
+    "en": "Game launchers: Off",
+    "zh": "\u6e38\u620f\u542f\u52a8\u5668\uff1a\u5173\u95ed"
+  },
+  {
+    "en": "Controllers",
+    "zh": "\u6e38\u620f\u63a7\u5236\u5668"
+  },
+  {
+    "en": "OC / UV & GPU tools",
+    "zh": "\u8d85\u9891 / \u964d\u538b\u53ca GPU \u5de5\u5177"
+  },
+  {
+    "en": "OC / UV & GPU tools: On",
+    "zh": "\u8d85\u9891 / \u964d\u538b\u53ca GPU \u5de5\u5177\uff1a\u5f00\u542f"
+  },
+  {
+    "en": "Running apps (0)",
+    "zh": "\u8fd0\u884c\u4e2d\u7684\u5e94\u7528 (0)"
+  },
+  {
+    "en": "Running apps ({0})",
+    "zh": "\u8fd0\u884c\u4e2d\u7684\u5e94\u7528 ({0})"
+  },
+  {
+    "en": "Overlay status",
+    "zh": "\u8986\u76d6\u5c42\u72b6\u6001"
+  },
+  {
+    "en": "Auto-Run: ?",
+    "zh": "\u81ea\u52a8\u8fd0\u884c\uff1a\uff1f"
+  },
+  {
+    "en": "Auto-Run: ON",
+    "zh": "\u81ea\u52a8\u8fd0\u884c\uff1a\u5f00\u542f"
+  },
+  {
+    "en": "Auto-Run: OFF",
+    "zh": "\u81ea\u52a8\u8fd0\u884c\uff1a\u5173\u95ed"
+  },
+  {
+    "en": "App filter",
+    "zh": "\u5e94\u7528\u7b5b\u9009"
+  },
+  {
+    "en": "Reset View",
+    "zh": "\u91cd\u7f6e\u89c6\u56fe"
+  },
+  {
+    "en": "Reset category and app filters back to All, and collapse fully blocked apps again",
+    "zh": "\u91cd\u7f6e\u7c7b\u522b\u53ca\u5e94\u7528\u7b5b\u9009\uff0c\u5e76\u6298\u53e0\u5df2\u5b8c\u5168\u62e6\u622a\u7684\u5e94\u7528"
+  },
+  {
+    "en": "Full Rescan",
+    "zh": "\u5b8c\u6574\u91cd\u65b0\u626b\u63cf"
+  },
+  {
+    "en": "Re-scan installed store games, DLLs, services, startup entries, and running processes",
+    "zh": "\u91cd\u65b0\u626b\u63cf\u5df2\u5b89\u88c5\u6e38\u620f\u3001DLL\u3001\u670d\u52a1\u3001\u542f\u52a8\u9879\u548c\u8fd0\u884c\u4e2d\u7684\u8fdb\u7a0b"
+  },
+  {
+    "en": "ACTIVITY & SCAN LOG - ALL APPS & ITEMS",
+    "zh": "\u6d3b\u52a8\u4e0e\u626b\u63cf\u65e5\u5fd7 - \u6240\u6709\u5e94\u7528\u53ca\u9879\u76ee"
+  },
+  {
+    "en": "Live DLL Hooks",
+    "zh": "\u5b9e\u65f6 DLL Hook"
+  },
+  {
+    "en": "Target process",
+    "zh": "\u76ee\u6807\u8fdb\u7a0b"
+  },
+  {
+    "en": "Pick game window (3s)",
+    "zh": "\u9009\u62e9\u6e38\u620f\u7a97\u53e3\uff083 \u79d2\uff09"
+  },
+  {
+    "en": "Click, then switch to your game within 3 seconds: the window in front becomes the target.",
+    "zh": "\u70b9\u51fb\u540e\u5728 3 \u79d2\u5185\u5207\u6362\u5230\u6e38\u620f\uff0c\u524d\u53f0\u7a97\u53e3\u5c06\u6210\u4e3a\u76ee\u6807\u3002"
+  },
+  {
+    "en": "Reload Processes",
+    "zh": "\u91cd\u65b0\u52a0\u8f7d\u8fdb\u7a0b"
+  },
+  {
+    "en": "Reload the list of programs that have a window",
+    "zh": "\u91cd\u65b0\u52a0\u8f7d\u5177\u6709\u7a97\u53e3\u7684\u7a0b\u5e8f\u5217\u8868"
+  },
+  {
+    "en": "Start watching",
+    "zh": "\u5f00\u59cb\u76d1\u63a7"
+  },
+  {
+    "en": "Stop watching",
+    "zh": "\u505c\u6b62\u76d1\u63a7"
+  },
+  {
+    "en": "Scan once",
+    "zh": "\u626b\u63cf\u4e00\u6b21"
+  },
+  {
+    "en": "Check once which DLLs the target has loaded",
+    "zh": "\u68c0\u67e5\u76ee\u6807\u8fdb\u7a0b\u52a0\u8f7d\u7684 DLL"
+  },
+  {
+    "en": "Clear Hook Log",
+    "zh": "\u6e05\u7a7a Hook \u65e5\u5fd7"
+  },
+  {
+    "en": "Empty the hook log below",
+    "zh": "\u6e05\u7a7a\u4e0b\u65b9 Hook \u65e5\u5fd7"
+  },
+  {
+    "en": "Copy summary",
+    "zh": "\u590d\u5236\u6458\u8981"
+  },
+  {
+    "en": "Defender Exclude...",
+    "zh": "Defender \u6392\u9664\u9879..."
+  },
+  {
+    "en": "Add the selected game's folder or executable to Windows Defender exclusions",
+    "zh": "\u5c06\u9009\u4e2d\u6e38\u620f\u7684\u6587\u4ef6\u5939\u6216\u53ef\u6267\u884c\u6587\u4ef6\u52a0\u5165 Windows Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Auto-attach to games",
+    "zh": "\u81ea\u52a8\u9644\u52a0\u5230\u6e38\u620f"
+  },
+  {
+    "en": "Interval",
+    "zh": "\u95f4\u9694"
+  },
+  {
+    "en": "IDLE - Choose a game, or click Pick game window (3s)",
+    "zh": "\u7a7a\u95f2 - \u9009\u62e9\u6e38\u620f\u6216\u70b9\u51fb\u9009\u62e9\u6e38\u620f\u7a97\u53e3\uff083 \u79d2\uff09"
+  },
+  {
+    "en": "OUTSIDE HOOKS LOADED",
+    "zh": "\u5df2\u52a0\u8f7d\u7684\u5916\u90e8 Hook"
+  },
+  {
+    "en": "Every DLL loaded in the process, including Windows' own. A big number is normal.",
+    "zh": "\u8fdb\u7a0b\u52a0\u8f7d\u7684\u6240\u6709 DLL\uff08\u542b Windows \u81ea\u8eab\u7ec4\u4ef6\uff09\uff0c\u6570\u91cf\u8f83\u591a\u5c5e\u4e8e\u6b63\u5e38\u73b0\u8c61\u3002"
+  },
+  {
+    "en": "DLLS LOADED",
+    "zh": "\u5df2\u52a0\u8f7d DLL"
+  },
+  {
+    "en": "WINDOWS BACKGROUND RECORDING",
+    "zh": "Windows \u540e\u53f0\u5f55\u5236"
+  },
+  {
+    "en": "GAME MODE",
+    "zh": "\u6e38\u620f\u6a21\u5f0f"
+  },
+  {
+    "en": "Defender Exclusions",
+    "zh": "Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Defender Exclusions ({0})",
+    "zh": "Defender \u6392\u9664\u9879 ({0})"
+  },
+  {
+    "en": "Whether Windows Defender is protecting this PC, and whether its exclusions can be changed here.",
+    "zh": "Windows Defender \u662f\u5426\u6b63\u5728\u4fdd\u62a4\u6b64\u7535\u8111\uff0c\u4ee5\u53ca\u662f\u5426\u80fd\u5728\u6b64\u4fee\u6539\u6392\u9664\u9879\u3002"
+  },
+  {
+    "en": "WINDOWS DEFENDER STATUS",
+    "zh": "Windows Defender \u72b6\u6001"
+  },
+  {
+    "en": "LOADING...",
+    "zh": "\u52a0\u8f7d\u4e2d..."
+  },
+  {
+    "en": "Checking Windows Defender...",
+    "zh": "\u6b63\u5728\u68c0\u67e5 Windows Defender..."
+  },
+  {
+    "en": "Folders and single files that Windows Defender doesn't scan.",
+    "zh": "Windows Defender \u4e0d\u626b\u63cf\u7684\u6587\u4ef6\u5939\u53ca\u5355\u4e2a\u6587\u4ef6\u3002"
+  },
+  {
+    "en": "EXCLUDED FOLDERS & FILES",
+    "zh": "\u6392\u9664\u7684\u6587\u4ef6\u5939\u53ca\u6587\u4ef6"
+  },
+  {
+    "en": "Folders and files Defender doesn't scan",
+    "zh": "Defender \u4e0d\u626b\u63cf\u7684\u6587\u4ef6\u5939\u548c\u6587\u4ef6"
+  },
+  {
+    "en": "EXCLUDED EXECUTABLES (PROCESS)",
+    "zh": "\u6392\u9664\u7684\u53ef\u6267\u884c\u6587\u4ef6\uff08\u8fdb\u7a0b\uff09"
+  },
+  {
+    "en": "Excluded as processes",
+    "zh": "\u6309\u8fdb\u7a0b\u6392\u9664"
+  },
+  {
+    "en": "+ Add Folder...",
+    "zh": "+ \u6dfb\u52a0\u6587\u4ef6\u5939..."
+  },
+  {
+    "en": "Choose any game folder or game library folder that Windows Defender should stop scanning",
+    "zh": "\u9009\u62e9\u8981\u8ba9 Windows Defender \u505c\u6b62\u626b\u63cf\u7684\u6e38\u620f\u6216\u6e38\u620f\u5e93\u6587\u4ef6\u5939"
+  },
+  {
+    "en": "+ Add Executable (.exe)...",
+    "zh": "+ \u6dfb\u52a0\u53ef\u6267\u884c\u6587\u4ef6 (.exe)..."
+  },
+  {
+    "en": "Choose one or more game .exe files to exclude in Windows Defender",
+    "zh": "\u9009\u62e9\u8981\u52a0\u5165 Windows Defender \u6392\u9664\u9879\u7684\u4e00\u4e2a\u6216\u591a\u4e2a\u6e38\u620f EXE"
+  },
+  {
+    "en": "+ Pick Running Game...",
+    "zh": "+ \u9009\u62e9\u8fd0\u884c\u4e2d\u7684\u6e38\u620f..."
+  },
+  {
+    "en": "Choose a game that is running now and exclude its folder, its executable, or both",
+    "zh": "\u9009\u62e9\u6b63\u5728\u8fd0\u884c\u7684\u6e38\u620f\uff0c\u6392\u9664\u5176\u6587\u4ef6\u5939\u3001\u53ef\u6267\u884c\u6587\u4ef6\u6216\u4e24\u8005"
+  },
+  {
+    "en": "Refresh",
+    "zh": "\u5237\u65b0"
+  },
+  {
+    "en": "Read Windows Defender's exclusions and the detected games again",
+    "zh": "\u91cd\u65b0\u8bfb\u53d6 Windows Defender \u6392\u9664\u9879\u53ca\u68c0\u6d4b\u5230\u7684\u6e38\u620f"
+  },
+  {
+    "en": "Remove ZeroHook Exclusions",
+    "zh": "\u79fb\u9664 ZeroHook \u6dfb\u52a0\u7684\u6392\u9664\u9879"
+  },
+  {
+    "en": "Clean up uninstalled",
+    "zh": "\u6e05\u7406\u5df2\u5378\u8f7d\u9879\u76ee"
+  },
+  {
+    "en": "Remove Selected...",
+    "zh": "\u79fb\u9664\u9009\u4e2d\u9879..."
+  },
+  {
+    "en": "Choose which Windows Defender exclusions to remove",
+    "zh": "\u9009\u62e9\u8981\u79fb\u9664\u7684 Windows Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Also exclude the .exe file itself",
+    "zh": "\u540c\u65f6\u6392\u9664 .exe \u6587\u4ef6\u672c\u8eab"
+  },
+  {
+    "en": "Restore Everything also removes the exclusions ZeroHook added",
+    "zh": "\u5168\u90e8\u6062\u590d\u65f6\u540c\u65f6\u79fb\u9664 ZeroHook \u6dfb\u52a0\u7684\u6392\u9664\u9879"
+  },
+  {
+    "en": "Excluding a folder also excludes its game executables",
+    "zh": "\u6392\u9664\u6587\u4ef6\u5939\u65f6\u540c\u65f6\u6392\u9664\u5176\u4e2d\u7684\u6e38\u620f\u53ef\u6267\u884c\u6587\u4ef6"
+  },
+  {
+    "en": "Dismiss",
+    "zh": "\u5173\u95ed\u63d0\u793a"
+  },
+  {
+    "en": "Rescan Games",
+    "zh": "\u91cd\u65b0\u626b\u63cf\u6e38\u620f"
+  },
+  {
+    "en": "Look for installed Steam, Epic, GOG, EA, Ubisoft, Battle.net, Rockstar and Xbox games again",
+    "zh": "\u91cd\u65b0\u68c0\u6d4b Steam\u3001Epic\u3001GOG\u3001EA\u3001Ubisoft\u3001Battle.net\u3001Rockstar \u548c Xbox \u6e38\u620f"
+  },
+  {
+    "en": "DETECTED GAMES & LIBRARIES",
+    "zh": "\u68c0\u6d4b\u5230\u7684\u6e38\u620f\u53ca\u6e38\u620f\u5e93"
+  },
+  {
+    "en": "Search detected games or libraries...",
+    "zh": "\u641c\u7d22\u68c0\u6d4b\u5230\u7684\u6e38\u620f\u6216\u6e38\u620f\u5e93..."
+  },
+  {
+    "en": "ACTIVE WINDOWS DEFENDER EXCLUSIONS",
+    "zh": "\u751f\u6548\u4e2d\u7684 Windows Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Filter active exclusions...",
+    "zh": "\u7b5b\u9009\u751f\u6548\u4e2d\u7684\u6392\u9664\u9879..."
+  },
+  {
+    "en": "PC Diagnostics",
+    "zh": "\u7535\u8111\u8bca\u65ad"
+  },
+  {
+    "en": "PC Health Check",
+    "zh": "\u7535\u8111\u5065\u5eb7\u68c0\u67e5"
+  },
+  {
+    "en": "DPC & Latency Check",
+    "zh": "DPC \u4e0e\u5ef6\u8fdf\u68c0\u6d4b"
+  },
+  {
+    "en": "MSI Mode & Interrupts",
+    "zh": "MSI \u6a21\u5f0f\u4e0e\u4e2d\u65ad"
+  },
+  {
+    "en": "Read-only hardware & OS checks - ZeroHook changes nothing here",
+    "zh": "\u53ea\u8bfb\u786c\u4ef6\u548c\u7cfb\u7edf\u68c0\u67e5 - \u6b64\u5904\u4e0d\u4f1a\u4fee\u6539\u7cfb\u7edf"
+  },
+  {
+    "en": "Open PC Diagnostics to run check...",
+    "zh": "\u6253\u5f00\u7535\u8111\u8bca\u65ad\u4ee5\u8fd0\u884c\u68c0\u67e5..."
+  },
+  {
+    "en": "Start check",
+    "zh": "\u5f00\u59cb\u68c0\u6d4b"
+  },
+  {
+    "en": "Duration:",
+    "zh": "\u65f6\u957f\uff1a"
+  },
+  {
+    "en": "Copy report",
+    "zh": "\u590d\u5236\u62a5\u544a"
+  },
+  {
+    "en": "Save report (.txt)...",
+    "zh": "\u4fdd\u5b58\u62a5\u544a (.txt)..."
+  },
+  {
+    "en": "Clear",
+    "zh": "\u6e05\u7a7a"
+  },
+  {
+    "en": "Clear the current latency report and reset the summary cards",
+    "zh": "\u6e05\u7a7a\u5f53\u524d\u5ef6\u8fdf\u62a5\u544a\u5e76\u91cd\u7f6e\u6458\u8981\u5361\u7247"
+  },
+  {
+    "en": "Ready. Leave your PC idle (hands off mouse/keyboard) for a clean baseline.",
+    "zh": "\u5df2\u5c31\u7eea\u3002\u8bf7\u4fdd\u6301\u7535\u8111\u7a7a\u95f2\uff08\u4e0d\u8981\u64cd\u4f5c\u9f20\u6807\u6216\u952e\u76d8\uff09\uff0c\u4ee5\u83b7\u5f97\u5e72\u51c0\u7684\u57fa\u51c6\u6570\u636e\u3002"
+  },
+  {
+    "en": "TIMER JITTER (99% / WORST)",
+    "zh": "\u8ba1\u65f6\u5668\u6296\u52a8\uff0899% / \u6700\u5dee\uff09"
+  },
+  {
+    "en": "WORST DRIVER DPC / ISR",
+    "zh": "\u6700\u5dee\u9a71\u52a8 DPC / ISR"
+  },
+  {
+    "en": "BUSIEST CPU (INTERRUPTS)",
+    "zh": "\u6700\u7e41\u5fd9\u7684 CPU\uff08\u4e2d\u65ad\uff09"
+  },
+  {
+    "en": "Reading PCI devices...",
+    "zh": "\u6b63\u5728\u8bfb\u53d6 PCI \u8bbe\u5907..."
+  },
+  {
+    "en": "Windows Errors",
+    "zh": "Windows \u9519\u8bef"
+  },
+  {
+    "en": "Crashes, freezes and driver errors",
+    "zh": "\u5d29\u6e83\u3001\u5361\u6b7b\u548c\u9a71\u52a8\u9519\u8bef"
+  },
+  {
+    "en": "Reading Windows Event Viewer...",
+    "zh": "\u6b63\u5728\u8bfb\u53d6 Windows \u4e8b\u4ef6\u67e5\u770b\u5668..."
+  },
+  {
+    "en": "Copy All",
+    "zh": "\u590d\u5236\u5168\u90e8"
+  },
+  {
+    "en": "Open Event Viewer",
+    "zh": "\u6253\u5f00\u4e8b\u4ef6\u67e5\u770b\u5668"
+  },
+  {
+    "en": "Guide - ZeroHook",
+    "zh": "\u4f7f\u7528\u6307\u5357 - ZeroHook"
+  },
+  {
+    "en": "ZeroHook Guide",
+    "zh": "ZeroHook \u4f7f\u7528\u6307\u5357"
+  },
+  {
+    "en": "How ZeroHook works, what each option and tab does, and how to undo anything",
+    "zh": "\u4e86\u89e3 ZeroHook \u5de5\u4f5c\u539f\u7406\u3001\u5404\u9879\u529f\u80fd\u53ca\u6062\u590d\u65b9\u6cd5"
+  },
+  {
+    "en": "Start here",
+    "zh": "\u5165\u95e8"
+  },
+  {
+    "en": "Options",
+    "zh": "\u9009\u9879"
+  },
+  {
+    "en": "Tabs & tools",
+    "zh": "\u6807\u7b7e\u9875\u53ca\u5de5\u5177"
+  },
+  {
+    "en": "What gets blocked",
+    "zh": "\u62e6\u622a\u8303\u56f4"
+  },
+  {
+    "en": "Questions",
+    "zh": "\u5e38\u89c1\u95ee\u9898"
+  },
+  {
+    "en": "Tips & files",
+    "zh": "\u63d0\u793a\u53ca\u6587\u4ef6"
+  },
+  {
+    "en": "Close",
+    "zh": "\u5173\u95ed"
+  },
+  {
+    "en": "Tip: point at a button or option in ZeroHook with the mouse to see what it does.",
+    "zh": "\u63d0\u793a\uff1a\u5c06\u9f20\u6807\u60ac\u505c\u5728\u6309\u94ae\u6216\u9009\u9879\u4e0a\u5373\u53ef\u67e5\u770b\u8bf4\u660e\u3002"
+  },
+  {
+    "en": "Patch notes - ZeroHook",
+    "zh": "\u66f4\u65b0\u65e5\u5fd7 - ZeroHook"
+  },
+  {
+    "en": "What's new in ZeroHook",
+    "zh": "ZeroHook \u66f4\u65b0\u5185\u5bb9"
+  },
+  {
+    "en": "Overlay status - ZeroHook",
+    "zh": "\u8986\u76d6\u5c42\u72b6\u6001 - ZeroHook"
+  },
+  {
+    "en": "Rescan",
+    "zh": "\u91cd\u65b0\u626b\u63cf"
+  },
+  {
+    "en": "Apps usually ship only some of the listed names, so a few 'Not found' files are normal.",
+    "zh": "\u5e94\u7528\u901a\u5e38\u53ea\u5305\u542b\u5217\u8868\u4e2d\u7684\u90e8\u5206\u6587\u4ef6\uff0c\u90e8\u5206\u663e\u793a\u672a\u627e\u5230\u5c5e\u4e8e\u6b63\u5e38\u73b0\u8c61\u3002"
+  },
+  {
+    "en": "What keeping overlays and apps costs - ZeroHook",
+    "zh": "\u4fdd\u7559\u8986\u76d6\u5c42\u53ca\u5e94\u7528\u7684\u6027\u80fd\u5f00\u9500 - ZeroHook"
+  },
+  {
+    "en": "What does each one cost?",
+    "zh": "\u5404\u9879\u529f\u80fd\u7684\u6027\u80fd\u5f00\u9500"
+  },
+  {
+    "en": "Overlays & hooks",
+    "zh": "\u8986\u76d6\u5c42\u53ca Hook"
+  },
+  {
+    "en": "Motherboard & background",
+    "zh": "\u4e3b\u677f\u53ca\u540e\u53f0\u7a0b\u5e8f"
+  },
+  {
+    "en": "You can change what you keep any time in Exclusions List...",
+    "zh": "\u4f60\u53ef\u4ee5\u968f\u65f6\u5728\u6392\u9664\u540d\u5355\u4e2d\u4fee\u6539\u4fdd\u7559\u9879\u76ee\u3002"
+  },
+  {
+    "en": "Search by app or name...",
+    "zh": "\u6309\u5e94\u7528\u6216\u540d\u79f0\u641c\u7d22..."
+  },
+  {
+    "en": "Quick select:",
+    "zh": "\u5feb\u901f\u9009\u62e9\uff1a"
+  },
+  {
+    "en": "Cancel",
+    "zh": "\u53d6\u6d88"
+  },
+  {
+    "en": "Check all",
+    "zh": "\u5168\u9009"
+  },
+  {
+    "en": "Uncheck all",
+    "zh": "\u53d6\u6d88\u5168\u9009"
+  },
+  {
+    "en": "FPS cost",
+    "zh": "\u5e27\u7387\u5f00\u9500"
+  },
+  {
+    "en": "What it does, and why ZeroHook blocks it",
+    "zh": "\u529f\u80fd\u53ca ZeroHook \u62e6\u622a\u539f\u56e0"
+  },
+  {
+    "en": "Game Mode list - ZeroHook",
+    "zh": "\u6e38\u620f\u6a21\u5f0f\u5217\u8868 - ZeroHook"
+  },
+  {
+    "en": "Windows' Game Mode list",
+    "zh": "Windows \u6e38\u620f\u6a21\u5f0f\u5217\u8868"
+  },
+  {
+    "en": "Search games...",
+    "zh": "\u641c\u7d22\u6e38\u620f..."
+  },
+  {
+    "en": "Add a program (.exe)...",
+    "zh": "\u6dfb\u52a0\u7a0b\u5e8f (.exe)..."
+  },
+  {
+    "en": "Add all",
+    "zh": "\u6dfb\u52a0\u5168\u90e8"
+  },
+  {
+    "en": "Remove all added",
+    "zh": "\u79fb\u9664\u5168\u90e8\u5df2\u6dfb\u52a0\u9879"
+  },
+  {
+    "en": "Remove not installed",
+    "zh": "\u79fb\u9664\u672a\u5b89\u88c5\u9879"
+  },
+  {
+    "en": "Game launchers - ZeroHook",
+    "zh": "\u6e38\u620f\u542f\u52a8\u5668 - ZeroHook"
+  },
+  {
+    "en": "Game launchers at startup",
+    "zh": "\u5f00\u673a\u542f\u52a8\u7684\u6e38\u620f\u542f\u52a8\u5668"
+  },
+  {
+    "en": "Tick the launchers that should not start with Windows.",
+    "zh": "\u52fe\u9009\u4e0d\u5e94\u968f Windows \u542f\u52a8\u7684\u542f\u52a8\u5668\u3002"
+  },
+  {
+    "en": "Save",
+    "zh": "\u4fdd\u5b58"
+  },
+  {
+    "en": "Controllers & Steam Input - ZeroHook",
+    "zh": "\u6e38\u620f\u63a7\u5236\u5668\u4e0e Steam Input - ZeroHook"
+  },
+  {
+    "en": "Controllers & Steam Input",
+    "zh": "\u6e38\u620f\u63a7\u5236\u5668\u4e0e Steam Input"
+  },
+  {
+    "en": "Windows tweaks - ZeroHook",
+    "zh": "Windows \u4f18\u5316 - ZeroHook"
+  },
+  {
+    "en": "Optional Windows tweaks",
+    "zh": "\u53ef\u9009 Windows \u4f18\u5316"
+  },
+  {
+    "en": "Block Everything and Auto-Run follow your ticked tweaks. Exclusions List is respected.",
+    "zh": "\u5168\u9762\u62e6\u622a\u53ca\u81ea\u52a8\u8fd0\u884c\u4f1a\u5e94\u7528\u5df2\u52fe\u9009\u7684\u4f18\u5316\u9879\uff0c\u5e76\u9075\u5b88\u6392\u9664\u540d\u5355\u3002"
+  },
+  {
+    "en": "OC / UV & GPU tools - ZeroHook",
+    "zh": "\u8d85\u9891 / \u964d\u538b\u53ca GPU \u5de5\u5177 - ZeroHook"
+  },
+  {
+    "en": "OPT-IN",
+    "zh": "\u624b\u52a8\u542f\u7528"
+  },
+  {
+    "en": "Keep GPU/CPU undervolts and overclocks active with less background polling",
+    "zh": "\u51cf\u5c11\u540e\u53f0\u8f6e\u8be2\uff0c\u540c\u65f6\u4fdd\u6301 GPU/CPU \u964d\u538b\u53ca\u8d85\u9891\u914d\u7f6e\u751f\u6548"
+  },
+  {
+    "en": "Checkboxes save right away. Click Save after changing the minimum wait seconds.",
+    "zh": "\u52fe\u9009\u9879\u5373\u65f6\u4fdd\u5b58\u3002\u4fee\u6539\u6700\u77ed\u7b49\u5f85\u79d2\u6570\u540e\u70b9\u51fb\u4fdd\u5b58\u3002"
+  },
+  {
+    "en": "RGB protector - ZeroHook",
+    "zh": "RGB \u706f\u5149\u4fdd\u62a4 - ZeroHook"
+  },
+  {
+    "en": "EXPERIMENTAL",
+    "zh": "\u5b9e\u9a8c\u6027\u529f\u80fd"
+  },
+  {
+    "en": "RGB protector",
+    "zh": "RGB \u706f\u5149\u4fdd\u62a4"
+  },
+  {
+    "en": "Keep your lighting while your RGB apps stay blocked",
+    "zh": "\u62e6\u622a RGB \u5e94\u7528\u7684\u540c\u65f6\u4fdd\u7559\u706f\u5149\u6548\u679c"
+  },
+  {
+    "en": "Test now",
+    "zh": "\u7acb\u5373\u6d4b\u8bd5"
+  },
+  {
+    "en": "Saves, then starts the ticked apps, waits, and closes them, just like at sign-in",
+    "zh": "\u4fdd\u5b58\u540e\u542f\u52a8\u52fe\u9009\u7684\u5e94\u7528\uff0c\u7b49\u5f85\u540e\u5173\u95ed\uff0c\u6a21\u62df\u767b\u5f55\u65f6\u7684\u64cd\u4f5c"
+  },
+  {
+    "en": "Ticked apps are saved right away. Click Save after changing the seconds.",
+    "zh": "\u52fe\u9009\u7684\u5e94\u7528\u5373\u65f6\u4fdd\u5b58\u3002\u4fee\u6539\u79d2\u6570\u540e\u70b9\u51fb\u4fdd\u5b58\u3002"
+  },
+  {
+    "en": "Game Executables - Defender Exclusions",
+    "zh": "\u6e38\u620f\u53ef\u6267\u884c\u6587\u4ef6 - Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Also exclude the ticked .exe files themselves (not needed when the game's folder is excluded)",
+    "zh": "\u540c\u65f6\u6392\u9664\u52fe\u9009\u7684 .exe \u6587\u4ef6\u672c\u8eab\uff08\u5df2\u6392\u9664\u6e38\u620f\u6587\u4ef6\u5939\u65f6\u65e0\u9700\u6b64\u9879\uff09"
+  },
+  {
+    "en": "Browse .exe...",
+    "zh": "\u6d4f\u89c8 .exe..."
+  },
+  {
+    "en": "Choose an .exe file in this game's folder yourself",
+    "zh": "\u624b\u52a8\u9009\u62e9\u6b64\u6e38\u620f\u6587\u4ef6\u5939\u4e2d\u7684 .exe \u6587\u4ef6"
+  },
+  {
+    "en": "Apply",
+    "zh": "\u5e94\u7528"
+  },
+  {
+    "en": "Exclude Game Executables - Defender Exclusions",
+    "zh": "\u6392\u9664\u6e38\u620f\u53ef\u6267\u884c\u6587\u4ef6 - Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Exclude game executables",
+    "zh": "\u6392\u9664\u6e38\u620f\u53ef\u6267\u884c\u6587\u4ef6"
+  },
+  {
+    "en": "Exclude ticked",
+    "zh": "\u6392\u9664\u52fe\u9009\u9879"
+  },
+  {
+    "en": "Untick all",
+    "zh": "\u53d6\u6d88\u5168\u9009"
+  },
+  {
+    "en": "Exclude Running Game in Defender - ZeroHook",
+    "zh": "\u5728 Defender \u4e2d\u6392\u9664\u8fd0\u884c\u4e2d\u7684\u6e38\u620f - ZeroHook"
+  },
+  {
+    "en": "Choose what to exclude in Windows Defender for this game:",
+    "zh": "\u9009\u62e9\u6b64\u6e38\u620f\u9700\u8981\u5728 Windows Defender \u4e2d\u6392\u9664\u7684\u9879\u76ee\uff1a"
+  },
+  {
+    "en": "Also exclude the .exe file itself (only needed when the game's folder isn't excluded)",
+    "zh": "\u540c\u65f6\u6392\u9664 .exe \u6587\u4ef6\u672c\u8eab\uff08\u4ec5\u5728\u6e38\u620f\u6587\u4ef6\u5939\u672a\u6392\u9664\u65f6\u9700\u8981\uff09"
+  },
+  {
+    "en": "Add Exclusions",
+    "zh": "\u6dfb\u52a0\u6392\u9664\u9879"
+  },
+  {
+    "en": "Pick Running Game - Defender Exclusions",
+    "zh": "\u9009\u62e9\u8fd0\u884c\u4e2d\u7684\u6e38\u620f - Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Pick a running game",
+    "zh": "\u9009\u62e9\u8fd0\u884c\u4e2d\u7684\u6e38\u620f"
+  },
+  {
+    "en": "Remove Selected - Defender Exclusions",
+    "zh": "\u79fb\u9664\u9009\u4e2d\u9879 - Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Remove selected exclusions",
+    "zh": "\u79fb\u9664\u9009\u4e2d\u7684\u6392\u9664\u9879"
+  },
+  {
+    "en": "Remove selected",
+    "zh": "\u79fb\u9664\u9009\u4e2d\u9879"
+  },
+  {
+    "en": "Welcome - ZeroHook",
+    "zh": "\u6b22\u8fce - ZeroHook"
+  },
+  {
+    "en": "Welcome to ZeroHook",
+    "zh": "\u6b22\u8fce\u4f7f\u7528 ZeroHook"
+  },
+  {
+    "en": "A few tips before you start",
+    "zh": "\u5f00\u59cb\u524d\u7684\u51e0\u70b9\u63d0\u793a"
+  },
+  {
+    "en": "OK",
+    "zh": "\u786e\u5b9a"
+  },
+  {
+    "en": "Before you block everything - ZeroHook",
+    "zh": "\u5168\u9762\u62e6\u622a\u4e4b\u524d - ZeroHook"
+  },
+  {
+    "en": "Anything you want to keep?",
+    "zh": "\u6709\u54ea\u4e9b\u9879\u76ee\u9700\u8981\u4fdd\u7559\uff1f"
+  },
+  {
+    "en": "Restart your PC - ZeroHook",
+    "zh": "\u91cd\u542f\u7535\u8111 - ZeroHook"
+  },
+  {
+    "en": "Restart your PC to finish setup",
+    "zh": "\u91cd\u542f\u7535\u8111\u4ee5\u5b8c\u6210\u8bbe\u7f6e"
+  },
+  {
+    "en": "Save any open work before choosing Restart now.",
+    "zh": "\u9009\u62e9\u7acb\u5373\u91cd\u542f\u4e4b\u524d\uff0c\u8bf7\u4fdd\u5b58\u6b63\u5728\u5904\u7406\u7684\u5de5\u4f5c\u3002"
+  },
+  {
+    "en": "Restart now",
+    "zh": "\u7acb\u5373\u91cd\u542f"
+  },
+  {
+    "en": "Restart later",
+    "zh": "\u7a0d\u540e\u91cd\u542f"
+  },
+  {
+    "en": "Yes",
+    "zh": "\u662f"
+  },
+  {
+    "en": "No",
+    "zh": "\u5426"
+  },
+  {
+    "en": "Restore",
+    "zh": "\u6062\u590d"
+  },
+  {
+    "en": "Block",
+    "zh": "\u62e6\u622a"
+  },
+  {
+    "en": "Remove",
+    "zh": "\u79fb\u9664"
+  },
+  {
+    "en": "Add",
+    "zh": "\u6dfb\u52a0"
+  },
+  {
+    "en": "Select",
+    "zh": "\u9009\u62e9"
+  },
+  {
+    "en": "Language saved",
+    "zh": "\u8bed\u8a00\u5df2\u4fdd\u5b58"
+  },
+  {
+    "en": "Restart ZeroHook to apply the selected language.",
+    "zh": "\u8bf7\u91cd\u65b0\u542f\u52a8 ZeroHook \u4ee5\u5e94\u7528\u6240\u9009\u8bed\u8a00\u3002"
+  },
+  {
+    "en": "Could not save language preference",
+    "zh": "\u65e0\u6cd5\u4fdd\u5b58\u8bed\u8a00\u504f\u597d"
+  },
+  {
+    "en": "NOT SET",
+    "zh": "\u672a\u8bbe\u7f6e"
+  },
+  {
+    "en": "NONE FOUND",
+    "zh": "\u672a\u627e\u5230"
+  },
+  {
+    "en": "NONE SELECTED",
+    "zh": "\u672a\u9009\u62e9"
+  },
+  {
+    "en": "NOTHING FOUND",
+    "zh": "\u672a\u627e\u5230\u9879\u76ee"
+  },
+  {
+    "en": "NONE",
+    "zh": "\u65e0"
+  },
+  {
+    "en": "NO VALID TARGET - Pick a process or lock onto foreground window",
+    "zh": "\u6ca1\u6709\u6709\u6548\u76ee\u6807 - \u8bf7\u9009\u62e9\u8fdb\u7a0b\u6216\u9501\u5b9a\u524d\u53f0\u7a97\u53e3"
+  },
+  {
+    "en": "NOTHING TO COPY - Click Scan once or Start watching first",
+    "zh": "\u6ca1\u6709\u53ef\u590d\u5236\u5185\u5bb9 - \u8bf7\u5148\u626b\u63cf\u4e00\u6b21\u6216\u5f00\u59cb\u76d1\u63a7"
+  },
+  {
+    "en": "Copied to clipboard.",
+    "zh": "\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f\u3002"
+  },
+  {
+    "en": "Could not copy.",
+    "zh": "\u65e0\u6cd5\u590d\u5236\u3002"
+  },
+  {
+    "en": "Checking hardware and Windows gaming settings...",
+    "zh": "\u6b63\u5728\u68c0\u67e5\u786c\u4ef6\u53ca Windows \u6e38\u620f\u8bbe\u7f6e..."
+  },
+  {
+    "en": "Stopping trace and analyzing drivers...",
+    "zh": "\u6b63\u5728\u505c\u6b62\u8ddf\u8e2a\u5e76\u5206\u6790\u9a71\u52a8..."
+  },
+  {
+    "en": "No kernel trace",
+    "zh": "\u65e0\u5185\u6838\u8ddf\u8e2a"
+  },
+  {
+    "en": "Done. Click 'Copy report' and paste it into any AI for an explanation.",
+    "zh": "\u68c0\u6d4b\u5b8c\u6210\u3002\u70b9\u51fb\u590d\u5236\u62a5\u544a\u5373\u53ef\u5c06\u62a5\u544a\u63d0\u4f9b\u7ed9 AI \u5206\u6790\u3002"
+  },
+  {
+    "en": "Starting kernel trace - leave your PC idle...",
+    "zh": "\u6b63\u5728\u542f\u52a8\u5185\u6838\u8ddf\u8e2a - \u8bf7\u4fdd\u6301\u7535\u8111\u7a7a\u95f2..."
+  },
+  {
+    "en": "Preparing native latency sampler...",
+    "zh": "\u6b63\u5728\u51c6\u5907\u539f\u751f\u5ef6\u8fdf\u91c7\u6837\u5668..."
+  },
+  {
+    "en": "Hands off mouse & keyboard... starting in 3s",
+    "zh": "\u8bf7\u505c\u6b62\u64cd\u4f5c\u9f20\u6807\u548c\u952e\u76d8... 3 \u79d2\u540e\u5f00\u59cb"
+  },
+  {
+    "en": "Report copied to clipboard.",
+    "zh": "\u62a5\u544a\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f\u3002"
+  },
+  {
+    "en": "ACTIVE WINDOWS DEFENDER EXCLUSIONS (UNAVAILABLE)",
+    "zh": "\u751f\u6548\u4e2d\u7684 Windows Defender \u6392\u9664\u9879\uff08\u4e0d\u53ef\u7528\uff09"
+  },
+  {
+    "en": "Restore everything?",
+    "zh": "\u6062\u590d\u5168\u90e8\u9879\u76ee\uff1f"
+  },
+  {
+    "en": "Nothing left to block",
+    "zh": "\u6ca1\u6709\u5269\u4f59\u53ef\u62e6\u622a\u9879\u76ee"
+  },
+  {
+    "en": "Choose a game first",
+    "zh": "\u8bf7\u5148\u9009\u62e9\u6e38\u620f"
+  },
+  {
+    "en": "Could not copy to clipboard",
+    "zh": "\u65e0\u6cd5\u590d\u5236\u5230\u526a\u8d34\u677f"
+  },
+  {
+    "en": "Could not save file",
+    "zh": "\u65e0\u6cd5\u4fdd\u5b58\u6587\u4ef6"
+  },
+  {
+    "en": "Profile exported",
+    "zh": "\u914d\u7f6e\u5df2\u5bfc\u51fa"
+  },
+  {
+    "en": "Profile imported",
+    "zh": "\u914d\u7f6e\u5df2\u5bfc\u5165"
+  },
+  {
+    "en": "Could not export profile",
+    "zh": "\u65e0\u6cd5\u5bfc\u51fa\u914d\u7f6e"
+  },
+  {
+    "en": "Could not import profile",
+    "zh": "\u65e0\u6cd5\u5bfc\u5165\u914d\u7f6e"
+  },
+  {
+    "en": "Invalid profile file",
+    "zh": "\u65e0\u6548\u7684\u914d\u7f6e\u6587\u4ef6"
+  },
+  {
+    "en": "Not a ZeroHook profile",
+    "zh": "\u4e0d\u662f ZeroHook \u914d\u7f6e\u6587\u4ef6"
+  },
+  {
+    "en": "Import this ZeroHook profile?",
+    "zh": "\u5bfc\u5165\u6b64 ZeroHook \u914d\u7f6e\uff1f"
+  },
+  {
+    "en": "Could not reach GitHub",
+    "zh": "\u65e0\u6cd5\u8fde\u63a5 GitHub"
+  },
+  {
+    "en": "The update could not be installed",
+    "zh": "\u65e0\u6cd5\u5b89\u88c5\u66f4\u65b0"
+  },
+  {
+    "en": "Could not save the bug report",
+    "zh": "\u65e0\u6cd5\u4fdd\u5b58\u9519\u8bef\u62a5\u544a"
+  },
+  {
+    "en": "No running games found",
+    "zh": "\u672a\u627e\u5230\u8fd0\u884c\u4e2d\u7684\u6e38\u620f"
+  },
+  {
+    "en": "Could not update Windows Defender",
+    "zh": "\u65e0\u6cd5\u66f4\u65b0 Windows Defender"
+  },
+  {
+    "en": "Could not start restart",
+    "zh": "\u65e0\u6cd5\u542f\u52a8\u91cd\u542f\u64cd\u4f5c"
+  },
+  {
+    "en": "Restart your PC",
+    "zh": "\u91cd\u542f\u7535\u8111"
+  },
+  {
+    "en": "ZeroHook error",
+    "zh": "ZeroHook \u9519\u8bef"
+  },
+  {
+    "en": "RECOMMENDED FIRST STEP",
+    "zh": "\u5efa\u8bae\u7684\u7b2c\u4e00\u6b65"
+  },
+  {
+    "en": "AUTO-RUN TURNS ON WITH IT",
+    "zh": "\u540c\u65f6\u542f\u7528\u81ea\u52a8\u8fd0\u884c"
+  },
+  {
+    "en": "USING RGB LIGHTING? TURN ON RGB PROTECTOR",
+    "zh": "\u4f7f\u7528 RGB \u706f\u5149\uff1f\u542f\u7528\u706f\u5149\u4fdd\u62a4"
+  },
+  {
+    "en": "THEN RESTART WINDOWS",
+    "zh": "\u968f\u540e\u91cd\u542f Windows"
+  },
+  {
+    "en": "YOU CAN CLOSE ZEROHOOK",
+    "zh": "\u53ef\u4ee5\u5173\u95ed ZeroHook"
+  },
+  {
+    "en": "SOMETHING STOPPED WORKING?",
+    "zh": "\u67d0\u4e9b\u529f\u80fd\u65e0\u6cd5\u6b63\u5e38\u8fd0\u884c\uff1f"
+  },
+  {
+    "en": "After the restart, check that everything still works: RGB lighting, mouse and keyboard software, controllers.",
+    "zh": "\u91cd\u542f\u540e\u8bf7\u68c0\u67e5 RGB \u706f\u5149\u3001\u9f20\u6807\u952e\u76d8\u8f6f\u4ef6\u53ca\u6e38\u620f\u63a7\u5236\u5668\u662f\u5426\u6b63\u5e38\u3002"
+  },
+  {
+    "en": "Recommended on first launch. Blocks all overlay hooks, services, startup items and tasks (respects the Exclusions List). Restart Windows afterwards and check your RGB and peripherals; anything can be undone with Restore Selected.",
+    "zh": "\u9996\u6b21\u542f\u52a8\u65f6\u63a8\u8350\u4f7f\u7528\u3002\u62e6\u622a\u5168\u90e8\u8986\u76d6\u5c42 Hook\u3001\u670d\u52a1\u3001\u542f\u52a8\u9879\u53ca\u4efb\u52a1\uff08\u9075\u5b88\u6392\u9664\u540d\u5355\uff09\u3002\u968f\u540e\u91cd\u542f Windows\uff0c\u68c0\u67e5 RGB \u706f\u5149\u53ca\u5916\u8bbe\uff1b\u53ef\u901a\u8fc7\u6062\u590d\u9009\u4e2d\u9879\u64a4\u9500\u4fee\u6539\u3002"
+  },
+  {
+    "en": "Block only overlay DLLs, Vulkan layers and Game Bar/DVR (respects the Exclusions List). Auto-Run then re-applies only these at sign-in, until you click Block Everything.",
+    "zh": "\u4ec5\u62e6\u622a\u8986\u76d6\u5c42 DLL\u3001Vulkan \u5c42\u548c Game Bar/DVR\uff08\u9075\u5b88\u6392\u9664\u540d\u5355\uff09\u3002\u81ea\u52a8\u8fd0\u884c\u5728\u767b\u5f55\u65f6\u4ec5\u91cd\u65b0\u5e94\u7528\u8fd9\u4e9b\u89c4\u5219\uff0c\u76f4\u5230\u70b9\u51fb\u5168\u9762\u62e6\u622a\u3002"
+  },
+  {
+    "en": "Choose specific DLLs, Vulkan layers, services, startup items, tasks or settings that are still active, and block just those. Items on the Exclusions List aren't listed, and Auto-Run isn't turned on.",
+    "zh": "\u9009\u62e9\u4ecd\u5904\u4e8e\u6d3b\u52a8\u72b6\u6001\u7684 DLL\u3001Vulkan \u5c42\u3001\u670d\u52a1\u3001\u542f\u52a8\u9879\u3001\u4efb\u52a1\u6216\u8bbe\u7f6e\uff0c\u4ec5\u62e6\u622a\u9009\u4e2d\u9879\u3002\u6392\u9664\u540d\u5355\u4e2d\u7684\u9879\u76ee\u4e0d\u4f1a\u5217\u51fa\uff0c\u4e5f\u4e0d\u4f1a\u5f00\u542f\u81ea\u52a8\u8fd0\u884c\u3002"
+  },
+  {
+    "en": "Put everything ZeroHook blocked back the way it was before, and turn Auto-Run off. What was already off before ZeroHook stays off, unless you tick the box in the window that follows.",
+    "zh": "\u5c06 ZeroHook \u62e6\u622a\u7684\u6240\u6709\u9879\u76ee\u6062\u590d\u81f3\u6b64\u524d\u72b6\u6001\uff0c\u5e76\u5173\u95ed\u81ea\u52a8\u8fd0\u884c\u3002\u539f\u672c\u5df2\u5173\u95ed\u7684\u9879\u76ee\u4fdd\u6301\u5173\u95ed\uff0c\u9664\u975e\u5728\u968f\u540e\u51fa\u73b0\u7684\u7a97\u53e3\u4e2d\u52fe\u9009\u76f8\u5e94\u9009\u9879\u3002"
+  },
+  {
+    "en": "Choose specific blocked DLLs, Vulkan layers, services, startup items, tasks or settings to put back the way they were",
+    "zh": "\u9009\u62e9\u88ab\u62e6\u622a\u7684 DLL\u3001Vulkan \u5c42\u3001\u670d\u52a1\u3001\u542f\u52a8\u9879\u3001\u4efb\u52a1\u6216\u8bbe\u7f6e\uff0c\u5c06\u5176\u6062\u590d\u81f3\u539f\u72b6\u6001"
+  },
+  {
+    "en": "Turn the ZeroHook_AutoBlock scheduled task on or off (it re-applies your blocks 60 s after each sign-in)",
+    "zh": "\u542f\u7528\u6216\u5173\u95ed ZeroHook_AutoBlock \u8ba1\u5212\u4efb\u52a1\uff08\u6bcf\u6b21\u767b\u5f55 60 \u79d2\u540e\u91cd\u65b0\u5e94\u7528\u62e6\u622a\u89c4\u5219\uff09"
+  },
+  {
+    "en": "Save the bug report as a .txt file to attach in Discord or email (long pastes get cut off)",
+    "zh": "\u5c06\u9519\u8bef\u62a5\u544a\u4fdd\u5b58\u4e3a .txt \u6587\u4ef6\uff0c\u4fbf\u4e8e\u4f5c\u4e3a Discord \u6216\u7535\u5b50\u90ae\u4ef6\u9644\u4ef6\u53d1\u9001\uff08\u76f4\u63a5\u7c98\u8d34\u957f\u6587\u672c\u53ef\u80fd\u88ab\u622a\u65ad\uff09"
+  },
+  {
+    "en": "Save your ZeroHook options, Windows tweaks, Game launchers, RGB protector and Exclusions List to a JSON file",
+    "zh": "\u5c06 ZeroHook \u9009\u9879\u3001Windows \u4f18\u5316\u3001\u6e38\u620f\u542f\u52a8\u5668\u3001RGB \u706f\u5149\u4fdd\u62a4\u53ca\u6392\u9664\u540d\u5355\u4fdd\u5b58\u4e3a JSON \u6587\u4ef6"
+  },
+  {
+    "en": "Read from Windows Event Viewer. ZeroHook only reads these logs; it never clears or changes them.",
+    "zh": "\u6570\u636e\u6765\u81ea Windows \u4e8b\u4ef6\u67e5\u770b\u5668\u3002ZeroHook \u4ec5\u8bfb\u53d6\u65e5\u5fd7\uff0c\u4e0d\u4f1a\u6e05\u9664\u6216\u4fee\u6539\u5b83\u4eec\u3002"
+  },
+  {
+    "en": "Tick the Windows Defender exclusions to remove. The ones with a ZeroHook badge were added through ZeroHook. The others were added by you or another program.",
+    "zh": "\u52fe\u9009\u8981\u79fb\u9664\u7684 Windows Defender \u6392\u9664\u9879\u3002\u5e26 ZeroHook \u6807\u8bb0\u7684\u9879\u76ee\u7531\u672c\u5de5\u5177\u6dfb\u52a0\uff0c\u5176\u4f59\u9879\u76ee\u7531\u4f60\u6216\u5176\u4ed6\u7a0b\u5e8f\u6dfb\u52a0\u3002"
+  },
+  {
+    "en": "Block Everything blocks all of these on this PC. Tick the ones you use and want to keep: they go on your Exclusions List and keep working. In a group with several apps, you can then untick the ones you don't use. Exclusions List... changes this any time.",
+    "zh": "\u5168\u9762\u62e6\u622a\u4f1a\u62e6\u622a\u6b64\u7535\u8111\u4e0a\u7684\u8fd9\u4e9b\u9879\u76ee\u3002\u52fe\u9009\u4ecd\u9700\u4f7f\u7528\u5e76\u4fdd\u7559\u7684\u9879\u76ee\uff0c\u5b83\u4eec\u5c06\u52a0\u5165\u6392\u9664\u540d\u5355\u5e76\u7ee7\u7eed\u8fd0\u884c\u3002\u5bf9\u4e8e\u5305\u542b\u591a\u4e2a\u5e94\u7528\u7684\u7ec4\uff0c\u53ef\u53d6\u6d88\u52fe\u9009\u4e0d\u4f7f\u7528\u7684\u5e94\u7528\u3002\u4ee5\u540e\u53ef\u968f\u65f6\u5728\u6392\u9664\u540d\u5355\u4e2d\u4fee\u6539\u3002"
+  },
+  {
+    "en": "Keep in mind: everything you keep stays hooked into your games or keeps running next to them, and that costs 1% lows. The more you keep, the less of ZeroHook's gain you'll see.",
+    "zh": "\u6ce8\u610f\uff1a\u4fdd\u7559\u7684\u9879\u76ee\u53ef\u80fd\u4ecd\u4f1a Hook \u5230\u6e38\u620f\u6216\u5728\u540e\u53f0\u8fd0\u884c\uff0c\u4ece\u800c\u5f71\u54cd 1% Low \u5e27\u7387\u3002\u4fdd\u7559\u5f97\u8d8a\u591a\uff0cZeroHook \u7684\u4f18\u5316\u6536\u76ca\u53ef\u80fd\u8d8a\u5c0f\u3002"
+  },
+  {
+    "en": "Windows tweaks: {0} on",
+    "zh": "Windows \u4f18\u5316\uff1a{0} \u9879\u5f00\u542f"
+  },
+  {
+    "en": "Game launchers: {0} off",
+    "zh": "\u6e38\u620f\u542f\u52a8\u5668\uff1a{0} \u9879\u5173\u95ed"
+  },
+  {
+    "en": "Patch notes (v{0})",
+    "zh": "\u66f4\u65b0\u65e5\u5fd7 (v{0})"
+  },
+  {
+    "en": "{0} / {1} BLOCKED",
+    "zh": "{0} / {1} \u5df2\u62e6\u622a"
+  },
+  {
+    "en": "{0} / {1} BLOCKED - {2} STILL ON",
+    "zh": "{0} / {1} \u5df2\u62e6\u622a - {2} \u9879\u4ecd\u542f\u7528"
+  },
+  {
+    "en": "{0} / {1} OFF",
+    "zh": "{0} / {1} \u5df2\u5173\u95ed"
+  },
+  {
+    "en": "{0} / {1} MANUAL",
+    "zh": "{0} / {1} \u624b\u52a8\u542f\u52a8"
+  }
+]
+'@
+        foreach ($entry in ($catalogJson | ConvertFrom-Json -ErrorAction Stop)) {
+            $Script:ZhUiCatalog.Add([string]$entry.en, [string]$entry.zh)
+        }
+    }
+    if ($Script:ZhUiCatalog.ContainsKey($Text)) { return $Script:ZhUiCatalog[$Text] }
+    return $Text
+}
+# Only localize known display properties, never x:Name, Tag, bindings, keys, or data identifiers.
+function Convert-ZeroHookUiXml {
+    param([System.Xml.XmlDocument]$Document)
+    if ((Get-ZeroHookUiCulture) -ne 'zh-CN') { return }
+    foreach ($node in $Document.SelectNodes('//*')) {
+        $names = @('ToolTip')
+        switch ($node.LocalName) {
+            'Window'    { $names += 'Title' }
+            'TextBlock' { $names += 'Text' }
+            'Button'    { $names += 'Content' }
+            'CheckBox'  { $names += 'Content' }
+            'TabItem'   { $names += 'Header' }
+        }
+        if ($node.LocalName -eq 'Hyperlink' -and $node.ChildNodes.Count -eq 1 -and $node.FirstChild.NodeType -eq [System.Xml.XmlNodeType]::Text) {
+            $node.FirstChild.Value = Get-ZeroHookUiText $node.FirstChild.Value
+        }
+        foreach ($name in $names) {
+            if ($node.HasAttribute($name)) {
+                $value = $node.GetAttribute($name)
+                if ($value -and -not $value.StartsWith('{')) {
+                    $translated = Get-ZeroHookUiText $value
+                    if ($translated -cne $value) { $node.SetAttribute($name, $translated) }
+                }
+            }
+        }
+    }
+}
+function Convert-ZeroHookUiXaml {
+    param([string]$XamlText)
+    if ((Get-ZeroHookUiCulture) -ne 'zh-CN') { return $XamlText }
+    try {
+        $doc = New-Object System.Xml.XmlDocument
+        $doc.PreserveWhitespace = $true
+        $doc.XmlResolver = $null
+        $doc.LoadXml($XamlText)
+        Convert-ZeroHookUiXml $doc
+        return $doc.OuterXml
+    } catch { return $XamlText }
+}
+
 function Show-ZeroHookMessage {
     param(
         [string]$Heading,
@@ -6757,8 +8114,9 @@ $ThemeResources
     </StackPanel>
 </Window>
 "@
+        Convert-ZeroHookUiXml $msgXaml
         $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $msgXaml))
-        $win.Title = "$Title"
+        $win.Title = (Get-ZeroHookUiText $Title)
         # Owned by the window in front (the main window, or a dialog opened from it)
         $owner = $null
         if ($Window -and $Window.IsVisible) {
@@ -6770,19 +8128,19 @@ $ThemeResources
         if ($ZeroHookLogo) { $win.Icon = $ZeroHookLogo }
         $headColor = switch ($Kind) { "Warning" { "#FBBF24" } "Error" { "#F87171" } "Danger" { "#F87171" } default { "#FFFFFF" } }
         $headBox = $win.FindName("MsgHeading")
-        $headBox.Text = $Heading
+        $headBox.Text = (Get-ZeroHookUiText $Heading)
         $headBox.Foreground = (Get-CachedBrush $headColor)
-        $win.FindName("MsgText").Text = $Text
+        $win.FindName("MsgText").Text = (Get-ZeroHookUiText $Text)
         if ([string]::IsNullOrWhiteSpace($Text)) { $win.FindName("MsgScroll").Visibility = [System.Windows.Visibility]::Collapsed }
 
         $ok = $win.FindName("BtnMsgOk"); $cancel = $win.FindName("BtnMsgCancel")
-        $ok.Content = $OkText
+        $ok.Content = (Get-ZeroHookUiText $OkText)
         switch ($Kind) {
             "Danger"   { $ok.Background = (Get-CachedBrush "#2A1215"); $ok.BorderBrush = (Get-CachedBrush "#DC2626"); $ok.Foreground = (Get-CachedBrush "#F87171") }
             "Question" { $ok.Background = (Get-CachedBrush "#1D4ED8"); $ok.BorderBrush = (Get-CachedBrush "#2563EB"); $ok.Foreground = (Get-CachedBrush "#FFFFFF") }
         }
         if ($CancelText) {
-            $cancel.Content = $CancelText
+            $cancel.Content = (Get-ZeroHookUiText $CancelText)
             $cancel.IsCancel = $true
             if ($Kind -eq "Danger") { $cancel.IsDefault = $true } else { $ok.IsDefault = $true }
         } else {
@@ -6792,7 +8150,7 @@ $ThemeResources
         $check = $win.FindName("MsgCheck")
         $useCheck = (-not [string]::IsNullOrWhiteSpace($CheckText)) -and ($null -ne $CheckState)
         if ($useCheck) {
-            $win.FindName("MsgCheckText").Text = $CheckText
+            $win.FindName("MsgCheckText").Text = (Get-ZeroHookUiText $CheckText)
             $check.IsChecked = [bool]$CheckState.Checked
             $check.Visibility = [System.Windows.Visibility]::Visible
         }
@@ -6859,7 +8217,7 @@ function Update-DebugModeButton {
         $BtnDebugMode.Background = Get-CachedBrush "#2A2410"
         $BtnDebugMode.ToolTip = "Detailed logging is on for this session, new sessions and the Auto-Run task. Click to switch it off."
     } else {
-        $BtnDebugMode.Content = "Debug Mode"
+        $BtnDebugMode.Content = (Get-ZeroHookUiText 'Debug Mode')
         $BtnDebugMode.Background = Get-CachedBrush "#202024"
         $BtnDebugMode.ToolTip = "Turn on detailed logging for $DebugModeHours hours (also used by the Auto-Run task). No restart needed."
     }
@@ -15109,7 +16467,7 @@ function Update-DefenderTabTitle {
         $foundBy = "name"
         if ($null -eq $tab) {
             foreach ($item in @($MainTabs.Items)) {
-                if ($item -is [System.Windows.Controls.TabItem] -and "$($item.Header)" -like "Defender Exclusions*") { $tab = $item }
+                if ($item -is [System.Windows.Controls.TabItem] -and ("$($item.Header)" -like "Defender Exclusions*" -or "$($item.Header)" -like "$(Get-ZeroHookUiText 'Defender Exclusions')*")) { $tab = $item }
             }
             $foundBy = "tab strip"
             if ($null -ne $tab -and -not $Script:DefenderTabTitleWarned) {
@@ -15128,7 +16486,7 @@ function Update-DefenderTabTitle {
             $managed = Get-ManagedDefenderExclusions
             $Count = @($managed.Paths).Count + @($managed.Processes).Count
         }
-        $title = if ($Count -gt 0) { "Defender Exclusions ($Count)" } else { "Defender Exclusions" }
+        $title = if ($Count -gt 0) { (Get-ZeroHookUiText 'Defender Exclusions ({0})') -f $Count } else { Get-ZeroHookUiText 'Defender Exclusions' }
         $before = "$($tab.Header)"
         if ($before -ne $title) {
             $tab.Header = $title
@@ -18664,6 +20022,11 @@ $ThemeResources
 
         <DockPanel Grid.Row="0" Margin="0,0,0,12" LastChildFill="True">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox x:Name="CmbUiLanguage" Width="110" Margin="0,0,8,0" VerticalAlignment="Center" ToolTip="Language / &#x8BED;&#x8A00; (restart required)">
+                    <ComboBoxItem Content="Auto / &#x81EA;&#x52A8;"/>
+                    <ComboBoxItem Content="English"/>
+                    <ComboBoxItem Content="&#x7B80;&#x4F53;&#x4E2D;&#x6587;"/>
+                </ComboBox>
                 <Button x:Name="BtnSystemScan" Content="Share System Scan" Foreground="#A78BFA" Margin="0,0,8,0"
                         ToolTip="Save an anonymized scan of your PC for GS (services, programs, tasks, startup entries, apps, drivers, Vulkan layers and recent crashes), so new bloat and hooks can be added"/>
                 <Button x:Name="BtnDiagnostics" Content="Diagnostics &#x25BE;"
@@ -19347,7 +20710,7 @@ $ThemeResources
 "@
 
 try {
-    $Window = [Windows.Markup.XamlReader]::Parse($Xaml)
+    $Window = [Windows.Markup.XamlReader]::Parse((Convert-ZeroHookUiXaml $Xaml))
     if ($ZeroHookLogo) {
         $Window.Icon = $ZeroHookLogo
     }
@@ -19364,6 +20727,18 @@ try {
     return
 }
 
+$CmbUiLanguage = $Window.FindName("CmbUiLanguage")
+$CmbUiLanguage.SelectedIndex = switch (Get-ZeroHookUiPreference) { 'en-US' { 1 } 'zh-CN' { 2 } default { 0 } }
+$CmbUiLanguage.Add_SelectionChanged({
+    $index = $CmbUiLanguage.SelectedIndex
+    if ($index -lt 0 -or $index -gt 2) { return }
+    try {
+        Save-ZeroHookSetting -Name 'UiLanguage' -Value (@('Auto','en-US','zh-CN')[$index])
+        [void](Show-ZeroHookMessage -Heading 'Language saved' -Text 'Restart ZeroHook to apply the selected language.')
+    } catch {
+        [void](Show-ZeroHookMessage -Kind Error -Heading 'Could not save language preference' -Text $_.Exception.Message)
+    }
+})
 $ImgHeaderLogo        = $Window.FindName("ImgHeaderLogo")
 $MainTabs             = $Window.FindName("MainTabs")
 $BtnDiagnostics       = $Window.FindName("BtnDiagnostics")
@@ -19846,7 +21221,7 @@ function Update-AutoRunToggleButton {
     # The task of the account ZeroHook works for (see AUTO-RUN TASKS)
     $task = if ($Known -or $null -ne $ExistingTask) { $ExistingTask } else { Get-AccountAutoRunTask }
     if ($task) {
-        $BtnToggleTask.Content = "Auto-Run: ON"
+        $BtnToggleTask.Content = (Get-ZeroHookUiText 'Auto-Run: ON')
         $BtnToggleTask.Foreground = $BrushGreen
         $BtnToggleTask.BorderBrush = Get-CachedBrush "#15803D"
         $BtnToggleTask.ToolTip = if ((Get-AutoRunScope) -eq "OverlaysOnly") {
@@ -19856,7 +21231,7 @@ function Update-AutoRunToggleButton {
         }
     } else {
         # Yellow while off: without it, Steam and app updates turn some blocks back on
-        $BtnToggleTask.Content = "Auto-Run: OFF"
+        $BtnToggleTask.Content = (Get-ZeroHookUiText 'Auto-Run: OFF')
         $BtnToggleTask.Foreground = $BrushYellow
         $BtnToggleTask.BorderBrush = Get-CachedBrush "#A16207"
         $BtnToggleTask.ToolTip = "Auto-Run is off, so Steam and app updates can turn some blocks back on. Click to re-apply your blocks 60 s after each sign-in."
@@ -21674,7 +23049,7 @@ function Invoke-HookMonitorStep {
     }
 
     if (-not $target) {
-        $TxtLiveHookStatus.Text = "NO VALID TARGET - Pick a process or lock onto foreground window"
+        $TxtLiveHookStatus.Text = (Get-ZeroHookUiText 'NO VALID TARGET - Pick a process or lock onto foreground window')
         $TxtLiveHookStatus.Foreground = $BrushYellow
         Write-DiagnosticLog -Level "DEBUG" -Source "LIVEHOOK" -Message "Monitor step skipped: no valid target process."
         return
@@ -21740,7 +23115,7 @@ function Invoke-HookMonitorStep {
     $grp = Get-HookGroupCounts $snap
     $review = $grp.Overlay + $grp.Mod
     if ($review -eq 0) {
-        $TxtHookGroupCount.Text = "NONE"
+        $TxtHookGroupCount.Text = (Get-ZeroHookUiText 'NONE')
     } else {
         $parts = @()
         if ($grp.Overlay) { $parts += "$($grp.Overlay) OVERLAY$(if ($grp.Overlay -ne 1) { 'S' })" }
@@ -22005,7 +23380,7 @@ function Start-LiveHookWatchOn {
     Add-HookLog -Badge "[$(Get-Date -Format 'HH:mm:ss')] [AUTO-ATTACHED] " -Message "$($TargetObj.Name) (PID $($TargetObj.Id)) - $Reason" -BadgeColor "Green"
     if (-not $HookTimer.IsEnabled) {
         $HookTimer.Start()
-        $BtnToggleLiveMonitor.Content = "Stop watching"
+        $BtnToggleLiveMonitor.Content = (Get-ZeroHookUiText 'Stop watching')
         $BtnToggleLiveMonitor.Background = Get-CachedBrush "#DC2626"
         $BtnToggleLiveMonitor.BorderBrush = Get-CachedBrush "#EF4444"
     }
@@ -22098,7 +23473,7 @@ function Invoke-CopyLiveHookSummary {
     $snap = $Script:LastHookSnapshot
     $target = $Script:LastHookTargetInfo
     if (-not $snap -or -not $target) {
-        $TxtLiveHookStatus.Text = "NOTHING TO COPY - Click Scan once or Start watching first"
+        $TxtLiveHookStatus.Text = (Get-ZeroHookUiText 'NOTHING TO COPY - Click Scan once or Start watching first')
         $TxtLiveHookStatus.Foreground = $BrushYellow
         return
     }
@@ -22377,6 +23752,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $InfoXaml
     $InfoWin = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $InfoXaml))
     $InfoWin.Owner = $Window
     Enable-DarkTitleBar $InfoWin
@@ -25633,9 +27009,9 @@ function Set-UpdateLinkText {
     param([string]$Text, [string]$Color = "#60A5FA", [string]$Tip = "")
     if (-not $LnkUpdate) { return }
     $LnkUpdate.Inlines.Clear()
-    [void]$LnkUpdate.Inlines.Add((New-Object System.Windows.Documents.Run($Text)))
+    [void]$LnkUpdate.Inlines.Add((New-Object System.Windows.Documents.Run((Get-ZeroHookUiText $Text))))
     $LnkUpdate.Foreground = (Get-CachedBrush $Color)
-    if ($Tip) { $LnkUpdate.ToolTip = $Tip }
+    if ($Tip) { $LnkUpdate.ToolTip = (Get-ZeroHookUiText $Tip) }
 }
 
 # Cancels all launch-time idle timers so background maintenance never collides with an in-progress update or window close.
@@ -26245,6 +27621,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $PnXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $PnXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -26348,8 +27725,8 @@ function Initialize-WindowsErrorsTab {
                 $text = (Format-ProblemEventsText -Groups $Script:EvVisibleGroups) -join "`r`n"
                 if (-not $text) { $text = "No crashes, freezes or driver errors found." }
                 [System.Windows.Clipboard]::SetText($text)
-                $TxtEvCopyNote.Text = "Copied to clipboard."
-            } catch { $TxtEvCopyNote.Text = "Could not copy." }
+                $TxtEvCopyNote.Text = (Get-ZeroHookUiText 'Copied to clipboard.')
+            } catch { $TxtEvCopyNote.Text = (Get-ZeroHookUiText 'Could not copy.') }
         }
     })
     $BtnEvOpenViewer.Add_Click({ Invoke-UiAction "Open Event Viewer" {
@@ -26396,7 +27773,7 @@ function Refresh-WindowsErrorsTab {
             $items = @($c.Items)
         } else {
             # Cold cache or forced refresh: read Windows Event Viewer batches off the UI thread so the window never freezes
-            $TxtEvSummary.Text = "Reading Windows Event Viewer..."
+            $TxtEvSummary.Text = (Get-ZeroHookUiText 'Reading Windows Event Viewer...')
             $EvChips.Children.Clear()
             $EvChips.Visibility = [System.Windows.Visibility]::Collapsed
             $EvPanel.Children.Clear()
@@ -26871,6 +28248,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $StatusXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $StatusXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -27194,6 +28572,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $CostXaml
     $costWin = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $CostXaml))
     $costWin.Owner = if ($Owner) { $Owner } else { $Window }
     try {
@@ -28828,7 +30207,7 @@ function Refresh-PcHealthCheckTab {
     if (-not $PSBoundParameters.ContainsKey('Preloaded')) {
         $HcPanel.Children.Clear()
         if ($TxtHcCopyNote) { $TxtHcCopyNote.Text = "" }
-        $TxtHcSummary.Text = "Checking hardware and Windows gaming settings..."
+        $TxtHcSummary.Text = (Get-ZeroHookUiText 'Checking hardware and Windows gaming settings...')
         $TxtHcSummary.Foreground = Get-CachedBrush "#E4E4E7"
         $Script:PcHealthTabLoaded = $true
         # Pre-compiled inside ZeroHook.exe (0ms); standalone .ps1 compiles once here so the background runspace sees the type
@@ -29537,7 +30916,7 @@ function Complete-DpcLatencyCapture {
     $ctx = $Script:DpcCtx
     $snapB = $null
     try {
-        $TxtDpcStatus.Text = "Stopping trace and analyzing drivers..."
+        $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Stopping trace and analyzing drivers...')
         $PrgDpc.IsIndeterminate = $true
         try { $Window.Dispatcher.Invoke([Action]{ }, [System.Windows.Threading.DispatcherPriority]::Background) } catch { }
         [ZeroHook.DpcBench.ZhDpcTimer]::Join()
@@ -29624,7 +31003,7 @@ function Complete-DpcLatencyCapture {
                 }
             }
         } else {
-            $TxtDpcCardDriver.Text = "No kernel trace"
+            $TxtDpcCardDriver.Text = (Get-ZeroHookUiText 'No kernel trace')
             $TxtDpcCardDriver.Foreground = (Get-CachedBrush "#FBBF24")
             [void]$lines.Add("3. PER-DRIVER DPC/ISR TRACE")
             [void]$lines.Add("   $(if ($etlRes -and $etlRes.Error) { $etlRes.Error } else { 'Kernel trace did not start (requires administrator and a free NT Kernel Logger or WPR session).' })")
@@ -29635,7 +31014,7 @@ function Complete-DpcLatencyCapture {
         $BtnDpcCopy.IsEnabled = $true
         $BtnDpcSave.IsEnabled = $true
         if ($BtnDpcClear) { $BtnDpcClear.IsEnabled = $true }
-        $TxtDpcStatus.Text = "Done. Click 'Copy report' and paste it into any AI for an explanation."
+        $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Done. Click ''Copy report'' and paste it into any AI for an explanation.')
         $TxtDpcStatus.Foreground = (Get-CachedBrush "#4ADE80")
         Write-DiagnosticLog -Level "INFO" -Source "DIAG" -Message "DPC & Latency Check completed: duration=$($ctx.Seconds)s | trace=$(if ($traceUsed) { $traceUsed } else { 'none' }) | timer=$($TxtDpcCardTimer.Text) | worstDriver=$($TxtDpcCardDriver.Text) | busiestCpu=$($TxtDpcCardCpu.Text)"
     } catch {
@@ -29652,7 +31031,7 @@ function Complete-DpcLatencyCapture {
         $PrgDpc.Visibility = [System.Windows.Visibility]::Collapsed
         $BtnDpcStart.IsEnabled = $true
         $CmbDpcSeconds.IsEnabled = $true
-        $BtnDpcStart.Content = "Start check"
+        $BtnDpcStart.Content = (Get-ZeroHookUiText 'Start check')
     }
 }
 
@@ -29662,7 +31041,7 @@ function Start-DpcLatencyMeasurement {
     try {
         $ctx.Phase = "Measuring"
         $TxtDpcStatus.Foreground = Get-CachedBrush "#38BDF8"
-        $TxtDpcStatus.Text = "Starting kernel trace - leave your PC idle..."
+        $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Starting kernel trace - leave your PC idle...')
         $PrgDpc.IsIndeterminate = $true
         try { $Window.Dispatcher.Invoke([Action]{ }, [System.Windows.Threading.DispatcherPriority]::Background) } catch { }
 
@@ -29799,7 +31178,7 @@ function Initialize-DpcLatencyTab {
         $TxtDpcCardCpu.Foreground = Get-CachedBrush "#E4E4E7"
         $PrgDpc.IsIndeterminate = $true
         $PrgDpc.Visibility = [System.Windows.Visibility]::Visible
-        $TxtDpcStatus.Text = "Preparing native latency sampler..."
+        $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Preparing native latency sampler...')
         $TxtDpcStatus.Foreground = Get-CachedBrush "#38BDF8"
         try { $Window.Dispatcher.Invoke([Action]{ }, [System.Windows.Threading.DispatcherPriority]::Background) } catch { }
 
@@ -29810,7 +31189,7 @@ function Initialize-DpcLatencyTab {
             $PrgDpc.IsIndeterminate = $false
             $PrgDpc.Value = 0
             $TxtDpcStatus.Foreground = Get-CachedBrush "#FBBF24"
-            $TxtDpcStatus.Text = "Hands off mouse & keyboard... starting in 3s"
+            $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Hands off mouse & keyboard... starting in 3s')
             $Script:DpcPollTimer.Start()
         } catch {
             [void](Write-DiagnosticError -Source "DIAG" -Context "Prepare DPC & Latency Check" -Target "DpcLatency" -ErrorRecord $_)
@@ -29829,7 +31208,7 @@ function Initialize-DpcLatencyTab {
         if (-not $ctx.ReportText) { return }
         try {
             [System.Windows.Clipboard]::SetText($ctx.ReportText)
-            $TxtDpcStatus.Text = "Report copied to clipboard."
+            $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Report copied to clipboard.')
             $TxtDpcStatus.Foreground = (Get-CachedBrush "#4ADE80")
         } catch { }
     })
@@ -30021,7 +31400,7 @@ function Refresh-MsiAffinityTab {
     if (-not $PSBoundParameters.ContainsKey('PreloadedPresentIds')) {
         $MsiPanel.Children.Clear()
         if ($TxtMsiNote) { $TxtMsiNote.Text = "" }
-        $TxtMsiSummary.Text = "Reading PCI devices..."
+        $TxtMsiSummary.Text = (Get-ZeroHookUiText 'Reading PCI devices...')
         $TxtMsiSummary.Foreground = Get-CachedBrush "#E4E4E7"
         $Script:MsiTabLoaded = $true
         $msiState = [PSCustomObject]@{ Sw = [System.Diagnostics.Stopwatch]::StartNew() }
@@ -30471,6 +31850,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $PickerXaml
     $picker = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $PickerXaml))
     $picker.Owner = $Window
     $picker.Title = $Title
@@ -30994,7 +32374,7 @@ function Show-TaskStatus {
     Write-DiagnosticLog -Level "INFO" -Source "UI" -Message "Showing scheduled task status."
 
     if (-not $task) {
-        $TxtCardTaskStatus.Text = "NOT SET"
+        $TxtCardTaskStatus.Text = (Get-ZeroHookUiText 'NOT SET')
         $TxtCardTaskStatus.Foreground = $BrushYellow
         & $line "Task" "No Auto-Run task is registered for this Windows account." "Yellow"
         & $line "How to enable" "Click 'Auto-Run: OFF' above to re-apply your blocks 60 s after each sign-in."
@@ -31704,7 +33084,7 @@ function Render-PerAppSummary {
                             Write-ChangeLog -Action "BLOCK" -Kind "SETTING" -App "MSI AFTERBURNER" -Detail "Enabled MSI Afterburner auto-close after sign-in (Auto-Run)"
                             Write-DiagnosticLog -Level "INFO" -Source "AFTERBURNER" -Message "Enabled MSI Afterburner auto-close after sign-in (SwAutoFanControl=$($pInfo.SwAutoFanControl), StartupFound=$($pInfo.HasStartup), AutoRun=$($pInfo.HasAutoRun))." -ForceTrim
                             if ($BtnOcGpuTools) {
-                                $BtnOcGpuTools.Content = "OC / UV & GPU tools: On"
+                                $BtnOcGpuTools.Content = (Get-ZeroHookUiText 'OC / UV & GPU tools: On')
                                 $BtnOcGpuTools.Foreground = Get-CachedBrush "#4ADE80"
                             }
                             Set-LogLinkUsed -Link $linkSender -Text " Auto-close at sign-in turned on."
@@ -31763,7 +33143,7 @@ function Render-PerAppSummary {
                             Write-ChangeLog -Action "BLOCK" -Kind "SETTING" -App "GPU TWEAK III" -Detail "Enabled ASUS GPU Tweak III auto-close after sign-in (Auto-Run)"
                             Write-DiagnosticLog -Level "INFO" -Source "GPUTWEAK" -Message "Enabled ASUS GPU Tweak III auto-close after sign-in (StartupFound=$($pInfo.HasStartup), AutoRun=$($pInfo.HasAutoRun))." -ForceTrim
                             if ($BtnOcGpuTools) {
-                                $BtnOcGpuTools.Content = "OC / UV & GPU tools: On"
+                                $BtnOcGpuTools.Content = (Get-ZeroHookUiText 'OC / UV & GPU tools: On')
                                 $BtnOcGpuTools.Foreground = Get-CachedBrush "#4ADE80"
                             }
                             Set-LogLinkUsed -Link $linkSender -Text " Auto-close at sign-in turned on."
@@ -31816,7 +33196,7 @@ function Render-PerAppSummary {
                             Write-ChangeLog -Action "BLOCK" -Kind "SETTING" -App "EVGA PRECISION X1" -Detail "Enabled EVGA Precision X1 auto-close after sign-in (Auto-Run)"
                             Write-DiagnosticLog -Level "INFO" -Source "PRECISIONX1" -Message "Enabled EVGA Precision X1 auto-close after sign-in (StartupFound=$($pInfo.HasStartup), AutoRun=$($pInfo.HasAutoRun))." -ForceTrim
                             if ($BtnOcGpuTools) {
-                                $BtnOcGpuTools.Content = "OC / UV & GPU tools: On"
+                                $BtnOcGpuTools.Content = (Get-ZeroHookUiText 'OC / UV & GPU tools: On')
                                 $BtnOcGpuTools.Foreground = Get-CachedBrush "#4ADE80"
                             }
                             Set-LogLinkUsed -Link $linkSender -Text " Auto-close at sign-in turned on."
@@ -31869,7 +33249,7 @@ function Render-PerAppSummary {
                             Write-ChangeLog -Action "BLOCK" -Kind "SETTING" -App "NV-UV PLAY" -Detail "Enabled NV-UV Play auto-close after sign-in (Auto-Run)"
                             Write-DiagnosticLog -Level "INFO" -Source "NVUVPLAY" -Message "Enabled NV-UV Play auto-close after sign-in (StartupFound=$($pInfo.HasStartup), AutoRun=$($pInfo.HasAutoRun))." -ForceTrim
                             if ($BtnOcGpuTools) {
-                                $BtnOcGpuTools.Content = "OC / UV & GPU tools: On"
+                                $BtnOcGpuTools.Content = (Get-ZeroHookUiText 'OC / UV & GPU tools: On')
                                 $BtnOcGpuTools.Foreground = Get-CachedBrush "#4ADE80"
                             }
                             Set-LogLinkUsed -Link $linkSender -Text " Auto-close at sign-in turned on."
@@ -32126,9 +33506,9 @@ function Update-TotalLine {
             if ($DvrOff) { $blocked++; $texts.Add("Game DVR") } else { $texts.Add("Game DVR still on") }
         }
         $stillOn = $total - $blocked
-        if ($total -eq 0) { $TxtTotalStatus.Text = "NOTHING FOUND"; $TxtTotalStatus.Foreground = $BrushGreen }
-        elseif ($stillOn -le 0) { $TxtTotalStatus.Text = "$blocked / $total BLOCKED"; $TxtTotalStatus.Foreground = $BrushGreen }
-        else { $TxtTotalStatus.Text = "$blocked / $total BLOCKED - $stillOn STILL ON"; $TxtTotalStatus.Foreground = $BrushYellow }
+        if ($total -eq 0) { $TxtTotalStatus.Text = (Get-ZeroHookUiText 'NOTHING FOUND'); $TxtTotalStatus.Foreground = $BrushGreen }
+        elseif ($stillOn -le 0) { $TxtTotalStatus.Text = (Get-ZeroHookUiText '{0} / {1} BLOCKED') -f $blocked, $total; $TxtTotalStatus.Foreground = $BrushGreen }
+        else { $TxtTotalStatus.Text = (Get-ZeroHookUiText '{0} / {1} BLOCKED - {2} STILL ON') -f $blocked, $total, $stillOn; $TxtTotalStatus.Foreground = $BrushYellow }
         $dot = [string][char]0x00B7
         $TxtTotalParts.Text = ($texts -join "  $dot  ")
         $TxtTotalKept.Text = if ($Kept -gt 0) { "$Kept kept (Exclusions)" } else { "" }
@@ -32255,7 +33635,7 @@ function Update-Dashboard {
     }
     $TotalLayers = $VulkanLayers.Count - $KeptLayers
     $BtnReapplyVulkan.Visibility = if ($VulkanLayers.Count -eq 0) { [System.Windows.Visibility]::Collapsed } else { [System.Windows.Visibility]::Visible }
-    if ($VulkanLayers.Count -eq 0) { $TxtCardVulkanStatus.Text = "NONE FOUND"; $TxtCardVulkanStatus.Foreground = $BrushGreen }
+    if ($VulkanLayers.Count -eq 0) { $TxtCardVulkanStatus.Text = (Get-ZeroHookUiText 'NONE FOUND'); $TxtCardVulkanStatus.Foreground = $BrushGreen }
     elseif ($DisabledLayers -eq $TotalLayers) { $TxtCardVulkanStatus.Text = "$DisabledLayers / $TotalLayers OFF"; $TxtCardVulkanStatus.Foreground = $BrushGreen }
     else { $TxtCardVulkanStatus.Text = "$DisabledLayers / $TotalLayers OFF"; $TxtCardVulkanStatus.Foreground = $BrushYellow }
     & $setSub $TxtCardVulkanSub "Implicit layers loaded into Vulkan games" $KeptLayers
@@ -32304,7 +33684,7 @@ function Update-Dashboard {
         elseif ((& $isKept "SVC|$($svc.Name)") -or ($keptAppsSet.Count -gt 0 -and $keptAppsSet.Contains((Get-AppGroupName "$($svc.Name) $($svc.DisplayName)")))) { $KeptSvcs++ }
     }
     $TotalSvcs = $CountedSvcCount - $KeptSvcs
-    if ($TotalSvcs -eq 0) { $TxtCardSvcStatus.Text = "NONE FOUND"; $TxtCardSvcStatus.Foreground = $BrushGreen }
+    if ($TotalSvcs -eq 0) { $TxtCardSvcStatus.Text = (Get-ZeroHookUiText 'NONE FOUND'); $TxtCardSvcStatus.Foreground = $BrushGreen }
     elseif ($ManualSvcs -eq $TotalSvcs) { $TxtCardSvcStatus.Text = "$ManualSvcs / $TotalSvcs MANUAL"; $TxtCardSvcStatus.Foreground = $BrushGreen }
     else { $TxtCardSvcStatus.Text = "$ManualSvcs / $TotalSvcs MANUAL"; $TxtCardSvcStatus.Foreground = $BrushYellow }
     & $setSub $TxtCardSvcSub "MSI, ASUS, Corsair, Razer, Claude, ChatGPT..." $KeptSvcs
@@ -32341,7 +33721,7 @@ function Update-Dashboard {
     $Task = Get-AccountAutoRunTask -Tasks $AutoRunTasks
     Update-AutoRunToggleButton -ExistingTask $Task -Known
     if ($Task) { $TxtCardTaskStatus.Text = "ENABLED ($(Get-ScheduledTaskStateName $Task.State))"; $TxtCardTaskStatus.Foreground = $BrushGreen }
-    else { $TxtCardTaskStatus.Text = "NOT SET"; $TxtCardTaskStatus.Foreground = $BrushYellow }
+    else { $TxtCardTaskStatus.Text = (Get-ZeroHookUiText 'NOT SET'); $TxtCardTaskStatus.Foreground = $BrushYellow }
     & $step "AutoRunTask"
 
     if (-not $scanTasks -and $hasScan -and $Script:ScanData.ContainsKey("VendorTasks")) {
@@ -32374,7 +33754,7 @@ function Update-Dashboard {
     }
     $TotalStartup = $CountedRunCount + $CountedSc.Count + $CountedTaskCount - $KeptStartup
     $TotalDisabledStartup = $DisabledRun + $DisabledSc + $DisabledTasks
-    if ($TotalStartup -eq 0) { $TxtCardStartupStatus.Text = "NONE FOUND"; $TxtCardStartupStatus.Foreground = $BrushGreen }
+    if ($TotalStartup -eq 0) { $TxtCardStartupStatus.Text = (Get-ZeroHookUiText 'NONE FOUND'); $TxtCardStartupStatus.Foreground = $BrushGreen }
     elseif ($TotalDisabledStartup -eq $TotalStartup) { $TxtCardStartupStatus.Text = "$TotalDisabledStartup / $TotalStartup OFF"; $TxtCardStartupStatus.Foreground = $BrushGreen }
     else { $TxtCardStartupStatus.Text = "$TotalDisabledStartup / $TotalStartup OFF"; $TxtCardStartupStatus.Foreground = $BrushYellow }
     & $setSub $TxtCardStartupSub "Run keys, shortcuts and tasks" $KeptStartup
@@ -32391,7 +33771,7 @@ function Update-Dashboard {
             if ($polLevel -eq "Blocked") { $PolBlocked++ } elseif ($polLevel -eq "Active") { $PolActive++ } elseif ($polLevel -eq "Kept") { $PolKept++ }
         }
         $PolCounted = $PolBlocked + $PolActive
-        if ($PolCounted -eq 0) { $TxtCardSettingsStatus.Text = "NONE SELECTED"; $TxtCardSettingsStatus.Foreground = $BrushGreen }
+        if ($PolCounted -eq 0) { $TxtCardSettingsStatus.Text = (Get-ZeroHookUiText 'NONE SELECTED'); $TxtCardSettingsStatus.Foreground = $BrushGreen }
         elseif ($PolBlocked -eq $PolCounted) { $TxtCardSettingsStatus.Text = "$PolBlocked / $PolCounted OFF"; $TxtCardSettingsStatus.Foreground = $BrushGreen }
         else { $TxtCardSettingsStatus.Text = "$PolBlocked / $PolCounted OFF"; $TxtCardSettingsStatus.Foreground = $BrushYellow }
         & $setSub $TxtCardSettingsSub "Policies, Steam web views and tweaks" $PolKept
@@ -32484,7 +33864,7 @@ function Set-RunningCardText {
         }
     } catch { }
     if ($BtnRunningApps) {
-        $BtnRunningApps.Content = "Running apps ($apps)"
+        $BtnRunningApps.Content = (Get-ZeroHookUiText 'Running apps ({0})') -f $apps
         if ($warns.Count -gt 0) {
             $BtnRunningApps.Foreground = $BrushYellow
         } elseif ($apps -gt 0) {
@@ -32560,6 +33940,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $FzXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $FzXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -32731,6 +34112,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $GmXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $GmXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -33386,7 +34768,7 @@ $ThemeResources
 # --- GAME LAUNCHERS UI ---
 function Update-GameLaunchersButton {
     $n = @(Get-BlockedGameLaunchers).Count
-    $BtnGameLaunchers.Content = if ($n -gt 0) { "Game launchers: $n off" } else { "Game launchers: Off" }
+    $BtnGameLaunchers.Content = if ($n -gt 0) { (Get-ZeroHookUiText 'Game launchers: {0} off') -f $n } else { Get-ZeroHookUiText 'Game launchers: Off' }
     $BtnGameLaunchers.Foreground = Get-CachedBrush $(if ($n -gt 0) { "#4ADE80" } else { "#38BDF8" })
 }
 
@@ -33418,6 +34800,7 @@ $ThemeResources
     </StackPanel>
 </Window>
 "@
+    Convert-ZeroHookUiXml $GlXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $GlXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -33955,6 +35338,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $CtrlXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $CtrlXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -34437,7 +35821,7 @@ $ThemeResources
 # --- WINDOWS TWEAKS UI ---
 function Update-WindowsTweaksButton {
     $n = @(Get-EnabledWindowsTweaks).Count
-    $BtnWindowsTweaks.Content = if ($n -gt 0) { "Windows tweaks: $n on" } else { "Windows tweaks: Off" }
+    $BtnWindowsTweaks.Content = if ($n -gt 0) { (Get-ZeroHookUiText 'Windows tweaks: {0} on') -f $n } else { Get-ZeroHookUiText 'Windows tweaks: Off' }
     $BtnWindowsTweaks.Foreground = Get-CachedBrush $(if ($n -gt 0) { "#4ADE80" } else { "#38BDF8" })
 }
 
@@ -34479,6 +35863,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $WtXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $WtXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -34774,7 +36159,7 @@ $ThemeResources
 
 function Update-RgbProtectorButton {
     $on = [bool](Get-RgbProtectorEnabled)
-    $BtnRgbProtector.Content = "RGB protector: $(if ($on) { 'On' } else { 'Off' })"
+    $BtnRgbProtector.Content = (Get-ZeroHookUiText "RGB protector: $(if ($on) { 'On' } else { 'Off' })")
     $BtnRgbProtector.Foreground = Get-CachedBrush $(if ($on) { "#4ADE80" } else { "#C084FC" })
 }
 
@@ -34824,6 +36209,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $OcXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $OcXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -35497,6 +36883,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $RgbXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $RgbXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -36197,6 +37584,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $ExeXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $ExeXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -36431,6 +37819,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $GexXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $GexXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -36662,6 +38051,7 @@ $ThemeResources
     </StackPanel>
 </Window>
 "@
+    Convert-ZeroHookUiXml $ProcXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $ProcXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -36825,6 +38215,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $PickXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $PickXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -37263,7 +38654,7 @@ function Render-DefenderActivePanel {
     $state = $Script:DefenderState
     if (-not $state -or -not $state.Available) {
         $err = if ($state -and $state.ErrorMessage) { $state.ErrorMessage } else { "Windows Defender is not available on this PC." }
-        $TxtDefActiveHeader.Text = "ACTIVE WINDOWS DEFENDER EXCLUSIONS (UNAVAILABLE)"
+        $TxtDefActiveHeader.Text = (Get-ZeroHookUiText 'ACTIVE WINDOWS DEFENDER EXCLUSIONS (UNAVAILABLE)')
         [void]$DefActivePanel.Children.Add((New-UiText -Text $err -Color "#F87171" -Size 12.5 -Margin "6,10,6,6"))
         return
     }
@@ -37472,6 +38863,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $RemXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $RemXaml))
     $win.Owner = $Window
     Enable-DarkTitleBar $win
@@ -38319,6 +39711,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $WelcomeXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $WelcomeXaml))
     $win.Owner = $Window
     # On a small screen the tips scroll instead of running off the bottom
@@ -38342,10 +39735,10 @@ $ThemeResources
     )
     foreach ($s in $sections) {
         $h = New-Object System.Windows.Controls.TextBlock
-        $h.Text = $s.Head; $h.FontSize = 11.5; $h.FontWeight = [System.Windows.FontWeights]::Bold
+        $h.Text = (Get-ZeroHookUiText $s.Head); $h.FontSize = 11.5; $h.FontWeight = [System.Windows.FontWeights]::Bold
         $h.Foreground = (Get-CachedBrush $s.Color); $h.Margin = [System.Windows.Thickness]::new(0, 10, 0, 3)
         $b = New-Object System.Windows.Controls.TextBlock
-        $b.Text = $s.Text; $b.FontSize = 13.5; $b.LineHeight = 20; $b.TextWrapping = [System.Windows.TextWrapping]::Wrap
+        $b.Text = (Get-ZeroHookUiText $s.Text); $b.FontSize = 13.5; $b.LineHeight = 20; $b.TextWrapping = [System.Windows.TextWrapping]::Wrap
         $b.Foreground = (Get-CachedBrush "#D4D4D8")
         [void]$panel.Children.Add($h); [void]$panel.Children.Add($b)
     }
@@ -38498,6 +39891,7 @@ $ThemeResources
     </Grid>
 </Window>
 "@
+    Convert-ZeroHookUiXml $KeepXaml
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $KeepXaml))
     $win.Owner = $Window
     # It opens at the height of its list, at most 700 (less on a small screen), and keeps that size: the apps of a group
@@ -38754,6 +40148,7 @@ $ThemeResources
     </StackPanel>
 </Window>
 "@
+        Convert-ZeroHookUiXml $rstXaml
         $rstWin = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $rstXaml))
         $rstWin.Owner = $Window
         if ($ZeroHookLogo) { $rstWin.Icon = $ZeroHookLogo }
@@ -39732,7 +41127,7 @@ function Invoke-ToggleTask {
         $nowTask = Get-AccountAutoRunTask -Tasks $nowTasks
         Update-AutoRunToggleButton -ExistingTask $nowTask -Known
         if ($nowTask) { $TxtCardTaskStatus.Text = "ENABLED ($(Get-ScheduledTaskStateName $nowTask.State))"; $TxtCardTaskStatus.Foreground = $BrushGreen }
-        else { $TxtCardTaskStatus.Text = "NOT SET"; $TxtCardTaskStatus.Foreground = $BrushYellow }
+        else { $TxtCardTaskStatus.Text = (Get-ZeroHookUiText 'NOT SET'); $TxtCardTaskStatus.Foreground = $BrushYellow }
         if ($Script:ScanData) {
             $Script:ScanData.Task = $nowTask
             $Script:ScanData.AutoRunTasks = $nowTasks
@@ -39925,7 +41320,7 @@ $BtnSaveBugReport.Add_Click({
 $BtnOpenLogs.Add_Click({ Invoke-UiAction "Open logs folder" { Open-LogsFolder } })
 $BtnSystemScan.Add_Click({ Invoke-UiAction "Share system scan" { Invoke-SystemScanForGS } })
 $LnkUpdate.Add_Click({ Invoke-UiAction "Check for updates" { Invoke-UpdateLinkClick } })
-$BtnPatchNotes.Content = "Patch notes (v$AppDisplayVersion)"
+$BtnPatchNotes.Content = (Get-ZeroHookUiText 'Patch notes (v{0})') -f $AppDisplayVersion
 $BtnPatchNotes.Add_Click({ Invoke-UiAction "Open patch notes" { Show-PatchNotesWindow } })
 $ChkAutoUpdate.IsChecked = [bool](Get-AutoInstallUpdates)
 $ChkAutoUpdate.Add_Click({ Invoke-UiAction "Toggle automatic updates" { Invoke-ToggleAutoInstallUpdates } })
@@ -39954,15 +41349,15 @@ $BtnHcRefresh.Add_Click({ Invoke-UiAction "Refresh PC Health Check" -Quiet { Ref
 $BtnHcCopy.Add_Click({
     try {
         [System.Windows.Clipboard]::SetText((Format-PcHealthCheckText -Items $Script:PcHealthItems))
-        $TxtHcCopyNote.Text = "Copied to clipboard."
-    } catch { $TxtHcCopyNote.Text = "Could not copy." }
+        $TxtHcCopyNote.Text = (Get-ZeroHookUiText 'Copied to clipboard.')
+    } catch { $TxtHcCopyNote.Text = (Get-ZeroHookUiText 'Could not copy.') }
 })
 $BtnMsiRefresh.Add_Click({ Invoke-UiAction "Refresh MSI Mode & Interrupts" -Quiet { Refresh-MsiAffinityTab } })
 $BtnMsiCopy.Add_Click({
     try {
         [System.Windows.Clipboard]::SetText((Format-MsiInterruptText -Devices $Script:MsiDevices))
-        $TxtMsiNote.Text = "Copied to clipboard."
-    } catch { $TxtMsiNote.Text = "Could not copy." }
+        $TxtMsiNote.Text = (Get-ZeroHookUiText 'Copied to clipboard.')
+    } catch { $TxtMsiNote.Text = (Get-ZeroHookUiText 'Could not copy.') }
 })
 Switch-PcDiagSubTab -SubTab "Health" -NoLoad
 $BtnRunningApps.Add_Click({ Invoke-UiAction "Show running apps" { Show-DashboardCategory -Filter "LAUNCHERS" } })
@@ -40225,7 +41620,7 @@ $BtnToggleLiveMonitor.Add_Click({
         $HookTimer.Stop()
         Cancel-UiAsyncSlot -Slot "LiveHook"
         $Script:LiveHookAsyncBusy = $false
-        $BtnToggleLiveMonitor.Content = "Start watching"
+        $BtnToggleLiveMonitor.Content = (Get-ZeroHookUiText 'Start watching')
         $BtnToggleLiveMonitor.Background = Get-CachedBrush "#15803D"
         $BtnToggleLiveMonitor.BorderBrush = Get-CachedBrush "#16A34A"
         if ($Script:LiveHookTarget) {
@@ -40253,7 +41648,7 @@ $BtnToggleLiveMonitor.Add_Click({
             $Script:PendingHookDetections.Clear()
         }
         $HookTimer.Start()
-        $BtnToggleLiveMonitor.Content = "Stop watching"
+        $BtnToggleLiveMonitor.Content = (Get-ZeroHookUiText 'Stop watching')
         $BtnToggleLiveMonitor.Background = Get-CachedBrush "#DC2626"
         $BtnToggleLiveMonitor.BorderBrush = Get-CachedBrush "#EF4444"
         Add-HookLog -Badge "[$(Get-Date -Format 'HH:mm:ss')] [WATCH] " -Message "Started real-time hook monitoring on $($target.Name) (PID $($target.Id))." -BadgeColor "Green"
