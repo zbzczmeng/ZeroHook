@@ -194,6 +194,17 @@ namespace ZeroHook {
         public string Path;
     }
 
+    public sealed class ProcessRuntimeHealth {
+        public bool ProcessReadable;
+        public uint PriorityClass;
+        public string PriorityName;
+        public bool EcoQoS;
+        public bool TimerReadable;
+        public double TimerResMs;
+        public double TimerMinMs;
+        public double TimerMaxMs;
+    }
+
     public static class ModuleNative {
         const uint TH32CS_SNAPMODULE = 0x00000008;
         const uint TH32CS_SNAPMODULE32 = 0x00000010;
@@ -230,6 +241,63 @@ namespace ZeroHook {
         static extern bool IsWow64Process(IntPtr hProcess, out bool wow64Process);
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern uint QueryDosDeviceW(string lpDeviceName, StringBuilder lpTargetPath, uint ucchMax);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern uint GetPriorityClass(IntPtr hProcess);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetProcessInformation(IntPtr hProcess, int ProcessInformationClass, ref PROCESS_POWER_THROTTLING_STATE ProcessInformation, uint ProcessInformationSize);
+        [DllImport("ntdll.dll")]
+        static extern int NtQueryTimerResolution(out uint min, out uint max, out uint cur);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct PROCESS_POWER_THROTTLING_STATE {
+            public uint Version;
+            public uint ControlMask;
+            public uint StateMask;
+        }
+
+        public static ProcessRuntimeHealth GetProcessRuntimeHealth(int pid) {
+            ProcessRuntimeHealth res = new ProcessRuntimeHealth();
+            res.PriorityName = "Unknown";
+            try {
+                uint tMin, tMax, tCur;
+                if (NtQueryTimerResolution(out tMin, out tMax, out tCur) == 0 && tCur > 0) {
+                    res.TimerReadable = true;
+                    res.TimerResMs = tCur / 10000.0;
+                    res.TimerMinMs = tMin / 10000.0;
+                    res.TimerMaxMs = tMax / 10000.0;
+                }
+            } catch { }
+            if (pid <= 0) return res;
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+            if (h == IntPtr.Zero) return res;
+            try {
+                uint prio = GetPriorityClass(h);
+                if (prio != 0) {
+                    res.ProcessReadable = true;
+                    res.PriorityClass = prio;
+                    switch (prio) {
+                        case 0x00000040: res.PriorityName = "Idle"; break;
+                        case 0x00004000: res.PriorityName = "BelowNormal"; break;
+                        case 0x00000020: res.PriorityName = "Normal"; break;
+                        case 0x00008000: res.PriorityName = "AboveNormal"; break;
+                        case 0x00000080: res.PriorityName = "High"; break;
+                        case 0x00000100: res.PriorityName = "Realtime"; break;
+                        default: res.PriorityName = "0x" + prio.ToString("X"); break;
+                    }
+                }
+                try {
+                    PROCESS_POWER_THROTTLING_STATE pts = new PROCESS_POWER_THROTTLING_STATE();
+                    pts.Version = 1;
+                    if (GetProcessInformation(h, 4, ref pts, (uint)Marshal.SizeOf(typeof(PROCESS_POWER_THROTTLING_STATE)))) {
+                        res.ProcessReadable = true;
+                        res.EcoQoS = ((pts.ControlMask & 1u) != 0) && ((pts.StateMask & 1u) != 0);
+                    }
+                } catch { }
+            } finally {
+                CloseHandle(h);
+            }
+            return res;
+        }
 
         public static List<ModuleEntry> GetModules(int pid) {
             IntPtr snap = INVALID_HANDLE_VALUE;
@@ -577,6 +645,28 @@ namespace ZeroHook
         public string PdoName;
         public double MaxBarMb;
         public bool ResourceFound;
+        public uint CurrentLinkSpeed;
+        public uint CurrentLinkWidth;
+        public uint MaxLinkSpeed;
+        public uint MaxLinkWidth;
+    }
+
+    public sealed class PciIntSupportInfo
+    {
+        public string PnpDeviceId;
+        public uint SupportMask;
+    }
+
+    public sealed class PciNvmeLinkInfo
+    {
+        public string Name;
+        public string ControllerName;
+        public string ServiceName;
+        public string PnpDeviceId;
+        public uint CurrentLinkSpeed;
+        public uint CurrentLinkWidth;
+        public uint MaxLinkSpeed;
+        public uint MaxLinkWidth;
     }
 
     public sealed class GpuVrrInfo
@@ -982,8 +1072,27 @@ namespace ZeroHook
             public IntPtr Reserved;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct DEVPROPKEY
+        {
+            public Guid fmtid;
+            public uint pid;
+        }
+
+        static readonly Guid GUID_PCI_DEVPROP = new Guid("3ab22e31-8264-4b4e-9af5-a8d2d8e33e62");
+        static readonly Guid GUID_DEVCLASS_SCSIADAPTER = new Guid("4d36e97b-e325-11ce-bfc1-08002be10318");
+
+        [DllImport("cfgmgr32.dll")]
+        static extern int CM_Get_Child(out uint child, uint devInst, uint flags);
+
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+        static extern int CM_Get_DevNode_Registry_PropertyW(uint devInst, uint property, out uint regDataType, byte[] buffer, ref uint length, uint flags);
+
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern IntPtr SetupDiGetClassDevsW(ref Guid ClassGuid, string Enumerator, IntPtr hwndParent, uint Flags);
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr SetupDiGetClassDevsW(IntPtr ClassGuid, string Enumerator, IntPtr hwndParent, uint Flags);
 
         [DllImport("setupapi.dll", SetLastError = true)]
         static extern bool SetupDiEnumDeviceInfo(IntPtr DeviceInfoSet, uint MemberIndex, ref SP_DEVINFO_DATA DeviceInfoData);
@@ -992,10 +1101,25 @@ namespace ZeroHook
         static extern bool SetupDiGetDeviceRegistryPropertyW(IntPtr DeviceInfoSet, ref SP_DEVINFO_DATA DeviceInfoData, uint Property, out uint PropertyRegDataType, byte[] PropertyBuffer, uint PropertyBufferSize, out uint RequiredSize);
 
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool SetupDiGetDevicePropertyW(IntPtr DeviceInfoSet, ref SP_DEVINFO_DATA DeviceInfoData, ref DEVPROPKEY PropertyKey, out uint PropertyType, byte[] PropertyBuffer, uint PropertyBufferSize, out uint RequiredSize, uint Flags);
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool SetupDiGetDeviceInstanceIdW(IntPtr DeviceInfoSet, ref SP_DEVINFO_DATA DeviceInfoData, System.Text.StringBuilder DeviceInstanceId, uint DeviceInstanceIdSize, out uint RequiredSize);
 
         [DllImport("setupapi.dll", SetLastError = true)]
         static extern bool SetupDiDestroyDeviceInfoList(IntPtr DeviceInfoSet);
+
+        static uint GetPciDevUint32(IntPtr h, ref SP_DEVINFO_DATA d, uint pid)
+        {
+            DEVPROPKEY k = new DEVPROPKEY();
+            k.fmtid = GUID_PCI_DEVPROP;
+            k.pid = pid;
+            uint pType = 0, req = 0;
+            byte[] buf = new byte[16];
+            if (SetupDiGetDevicePropertyW(h, ref d, ref k, out pType, buf, (uint)buf.Length, out req, 0) && req >= 4)
+                return BitConverter.ToUInt32(buf, 0);
+            return 0;
+        }
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
         static extern int RegOpenKeyExW(UIntPtr hKey, string lpSubKey, uint ulOptions, uint samDesired, out IntPtr phkResult);
@@ -1084,6 +1208,10 @@ namespace ZeroHook
                     info.PdoName = pdo;
                     info.MaxBarMb = 0;
                     info.ResourceFound = false;
+                    info.CurrentLinkSpeed = GetPciDevUint32(h, ref d, 9);
+                    info.CurrentLinkWidth = GetPciDevUint32(h, ref d, 10);
+                    info.MaxLinkSpeed = GetPciDevUint32(h, ref d, 11);
+                    info.MaxLinkWidth = GetPciDevUint32(h, ref d, 12);
                     if (hKey != IntPtr.Zero && !string.IsNullOrEmpty(pdo))
                     {
                         byte[] raw = ReadRegRawBytes(hKey, pdo + ".Translated");
@@ -1100,6 +1228,97 @@ namespace ZeroHook
             finally
             {
                 if (hKey != IntPtr.Zero) RegCloseKey(hKey);
+                SetupDiDestroyDeviceInfoList(h);
+            }
+            return list.ToArray();
+        }
+
+        public static PciIntSupportInfo[] GetPciInterruptSupport()
+        {
+            List<PciIntSupportInfo> list = new List<PciIntSupportInfo>();
+            IntPtr h = SetupDiGetClassDevsW(IntPtr.Zero, "PCI", IntPtr.Zero, 6); // DIGCF_PRESENT | DIGCF_ALLCLASSES
+            if (h == IntPtr.Zero || h == new IntPtr(-1)) return list.ToArray();
+            try
+            {
+                SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                d.cbSize = (uint)Marshal.SizeOf(d);
+                for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                {
+                    uint mask = GetPciDevUint32(h, ref d, 14); // DEVPKEY_PciDevice_InterruptSupport
+                    if (mask == 0) continue;
+                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    uint req;
+                    if (SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) && sb.Length > 0)
+                    {
+                        PciIntSupportInfo item = new PciIntSupportInfo();
+                        item.PnpDeviceId = sb.ToString();
+                        item.SupportMask = mask;
+                        list.Add(item);
+                    }
+                }
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(h);
+            }
+            return list.ToArray();
+        }
+
+        public static PciNvmeLinkInfo[] GetPciNvmeLinks()
+        {
+            List<PciNvmeLinkInfo> list = new List<PciNvmeLinkInfo>();
+            Guid g = GUID_DEVCLASS_SCSIADAPTER;
+            IntPtr h = SetupDiGetClassDevsW(ref g, "PCI", IntPtr.Zero, 2); // DIGCF_PRESENT
+            if (h == IntPtr.Zero || h == new IntPtr(-1)) return list.ToArray();
+            try
+            {
+                SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                d.cbSize = (uint)Marshal.SizeOf(d);
+                for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                {
+                    string desc = GetDevStrProp(h, ref d, 0).Trim(); // SPDRP_DEVICEDESC
+                    string svc = GetDevStrProp(h, ref d, 4).Trim();  // SPDRP_SERVICE
+                    bool isNvme = (svc.IndexOf("nvme", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                  (desc.IndexOf("NVM Express", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                  (desc.IndexOf("NVMe", StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (!isNvme) continue;
+
+                    uint curW = GetPciDevUint32(h, ref d, 10);
+                    uint maxW = GetPciDevUint32(h, ref d, 12);
+                    if (curW == 0 || maxW == 0) continue;
+
+                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    uint req;
+                    string pnp = SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) ? sb.ToString() : "";
+
+                    string model = "";
+                    try
+                    {
+                        uint child;
+                        if (CM_Get_Child(out child, d.DevInst, 0) == 0)
+                        {
+                            uint rt, len = 512;
+                            byte[] buf = new byte[512];
+                            if (CM_Get_DevNode_Registry_PropertyW(child, 0x0Du, out rt, buf, ref len, 0) == 0 && len >= 2)
+                                model = System.Text.Encoding.Unicode.GetString(buf, 0, (int)len).TrimEnd('\0').Trim();
+                        }
+                    }
+                    catch { }
+
+                    PciNvmeLinkInfo info = new PciNvmeLinkInfo();
+                    info.Name = !string.IsNullOrEmpty(model) ? model : (!string.IsNullOrEmpty(desc) ? desc : "NVMe SSD");
+                    info.ControllerName = desc;
+                    info.ServiceName = svc;
+                    info.PnpDeviceId = pnp;
+                    info.CurrentLinkSpeed = GetPciDevUint32(h, ref d, 9);
+                    info.CurrentLinkWidth = curW;
+                    info.MaxLinkSpeed = GetPciDevUint32(h, ref d, 11);
+                    info.MaxLinkWidth = maxW;
+                    list.Add(info);
+                }
+            }
+            finally
+            {
                 SetupDiDestroyDeviceInfoList(h);
             }
             return list.ToArray();

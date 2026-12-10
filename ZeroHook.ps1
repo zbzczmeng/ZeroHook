@@ -498,34 +498,81 @@ function Set-AutoRunOffByUser {
 }
 
 # --- AUTO-RUN SCOPE ---
-# What Auto-Run re-applies follows the Block button used last in the account ZeroHook works for: after Block
-# Everything every block, after Block Overlay Hooks Only only what that button blocks (Test-OverlayHooksTarget), so
-# services, startup apps, tasks and Windows and browser settings stay as they are. Before 1.2.4 Auto-Run always
-# re-applied every block, also after Block Overlay Hooks Only. Both buttons save it (Enable-AutoRunAfterBlock), also
-# while Auto-Run is off, so the Auto-Run button follows it as well; Block Selected, Reapply and Restore leave it as it
-# is. A run after Block Overlay Hooks Only still puts back kept items and the items of unticked options: that undoes
-# earlier blocks and blocks nothing. Kept per Windows account, like the Auto-Run choice above: "AutoRunScope_" and the
-# SID of the account ZeroHook works for, "OverlaysOnly" or "Everything". Not set counts as Everything, as before 1.2.4.
+# What Auto-Run re-applies in the account ZeroHook works for:
+# - "Everything": every block under the user's ticked options except the Exclusions List (after Block Everything, or default).
+# - "OverlaysOnly": only what Block Overlay Hooks Only blocks (Test-OverlayHooksTarget), leaving services, startup apps,
+#   tasks and Windows and browser settings as they are.
+# - "SelectedOnly": only the normalized item keys saved in AutoRunSelectedIds_<SID> (chosen when turning Auto-Run on
+#   after Block Selected... / Restore Selected... while other active items remain). Block Selected... adds newly blocked
+#   items to this list and Restore Selected... removes restored items; Block Everything, Block Overlay Hooks Only and
+#   Restore Everything clear it.
+# Runs in OverlaysOnly or SelectedOnly still put back kept items and the items of unticked options: that only undoes
+# earlier blocks and blocks nothing new. Kept per Windows account under AutoRunScope_<SID>.
 function Get-AutoRunScopeSettingName {
-    $sid = if ($Script:UserContext) { [string]$Script:UserContext.Sid } else { "" }
-    if ($sid -match '^S-1-(5-21|12-1)(-\d+)+$') { return "AutoRunScope_$sid" }
+    param([string]$Sid = "")
+    if (-not $Sid) { $Sid = if ($Script:UserContext) { [string]$Script:UserContext.Sid } else { "" } }
+    if ($Sid -match '^S-1-(5-21|12-1)(-\d+)+$') { return "AutoRunScope_$Sid" }
     return "AutoRunScope"
 }
 
-# "OverlaysOnly" after Block Overlay Hooks Only, otherwise "Everything"
+# Resolves the signed-in interactive user's SID when a background task runs as SYSTEM without -ForUser
+# (for example ZeroHook_LauncherReapply), so per-account AutoRunScope_<SID> and AutoRunSelectedIds_<SID> are honored.
+function Resolve-ActiveUserSidForSystem {
+    if ($Script:UserContext -and "$($Script:UserContext.Sid)" -match '^S-1-(5-21|12-1)(-\d+)+$') {
+        return [string]$Script:UserContext.Sid
+    }
+    try {
+        $loaded = @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -match '^S-1-(5-21|12-1)(-\d+)+$' })
+        if ($loaded.Count -eq 1) { return [string]$loaded[0] }
+        if ($loaded.Count -gt 1) {
+            try {
+                $cs = Get-CimInstance -ClassName Win32_ComputerSystem -Property UserName -ErrorAction Stop
+                if ($cs -and $cs.UserName) {
+                    $cSid = ([System.Security.Principal.NTAccount][string]$cs.UserName).Translate([System.Security.Principal.SecurityIdentifier]).Value
+                    if ($cSid -and ($loaded -contains $cSid)) { return [string]$cSid }
+                }
+            } catch { }
+            $s = Read-ZeroHookSettings
+            if ($s) {
+                foreach ($candSid in $loaded) {
+                    if ($s.PSObject.Properties["AutoRunScope_$candSid"]) { return [string]$candSid }
+                }
+            }
+            return [string]$loaded[0]
+        }
+        $s = Read-ZeroHookSettings
+        if ($s) {
+            $scopeProps = @($s.PSObject.Properties | Where-Object { $_.Name -match '^AutoRunScope_(S-1-(5-21|12-1)(-\d+)+)$' })
+            if ($scopeProps.Count -eq 1 -and $scopeProps[0].Name -match '^AutoRunScope_(S-1-(5-21|12-1)(-\d+)+)$') {
+                return [string]$Matches[1]
+            }
+        }
+    } catch { }
+    return ""
+}
+
+# "OverlaysOnly" after Block Overlay Hooks Only, "SelectedOnly" when keeping only selected blocks, otherwise "Everything"
 function Get-AutoRunScope {
+    param([string]$Sid = "")
     try {
         $s = Read-ZeroHookSettings
-        $p = if ($s) { $s.PSObject.Properties[(Get-AutoRunScopeSettingName)] } else { $null }
-        if ($p -and "$($p.Value)" -eq "OverlaysOnly") { return "OverlaysOnly" }
+        $p = if ($s) { $s.PSObject.Properties[(Get-AutoRunScopeSettingName -Sid $Sid)] } else { $null }
+        if ($p) {
+            $val = "$($p.Value)"
+            if ($val -eq "OverlaysOnly") { return "OverlaysOnly" }
+            if ($val -eq "SelectedOnly") { return "SelectedOnly" }
+        }
     } catch { Write-DiagnosticSkip -Source "SETTINGS" -Context "Read what Auto-Run re-applies" -Target $SettingsFile -ErrorRecord $_ }
     return "Everything"
 }
 
 # Saves it only when it changes, so settings.json isn't written at every Block
 function Set-AutoRunScope {
-    param([ValidateSet("Everything", "OverlaysOnly")][string]$Scope)
-    $name = Get-AutoRunScopeSettingName
+    param(
+        [ValidateSet("Everything", "OverlaysOnly", "SelectedOnly")][string]$Scope,
+        [string]$Sid = ""
+    )
+    $name = Get-AutoRunScopeSettingName -Sid $Sid
     $s = Read-ZeroHookSettings
     $p = if ($s) { $s.PSObject.Properties[$name] } else { $null }
     if ($p -and "$($p.Value)" -eq $Scope) { return }
@@ -581,6 +628,8 @@ $LauncherProcesses = @(
     "PrecisionX_x64",
     # NV-UV Play left open: shown only, never blocked, to tip about keeping for UV Pilot/DCC vs opt-in sign-in auto-close for static curves
     "NV-UV-Play",
+    # Silicon Tuner left open: shown only, never blocked, to tip about closing after applying/exporting GPU curve
+    "SiliconTuner", "SiliconTunerHelper",
     # Hardware monitoring tools left open: shown only, never blocked, to warn about continuous sensor polling
     "HWiNFO64", "HWiNFO32", "HWMonitor", "GPU-Z", "LibreHardwareMonitor", "OpenHardwareMonitor", "aida64",
     # Windows Widgets board and its news feed, still running when Windows doesn't let ZeroHook turn Widgets off
@@ -2021,6 +2070,8 @@ $WindowsPolicyItems = @(
         Path = "$UserRegRoot\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize"; ValueName = "WaitForIdleState"; Type = "DWord"; Value = 0 }
     [PSCustomObject]@{ Id = "TweakSnippingToolBgOff"; Name = "Snipping Tool running in the background (Windows 11)"; Category = "TWEAK_SNIPPINGTOOLBG"; App = "WINDOWS TWEAKS"; MinBuild = 22000
         Path = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy"; ValueName = "LetAppsRunInBackground_ForceDenyTheseApps"; Type = "MultiAdd"; Value = "Microsoft.ScreenSketch_8wekyb3d8bbwe" }
+    [PSCustomObject]@{ Id = "TweakAudioDuckingOff"; Name = "Windows communications audio ducking off (keep game volume at 100%)"; Category = "TWEAK_AUDIODUCKING"; App = "WINDOWS TWEAKS"; DefaultValue = 1
+        Path = "$UserRegRoot\Software\Microsoft\Multimedia\Audio"; ValueName = "UserDuckingPreference"; Type = "DWord"; Value = 3 }
     # Steam client's Chromium web helper (steamwebhelper.exe) Interface > Advanced settings (HKCU\Software\Valve\Steam).
     # Turning GPU accelerated rendering off stops steamwebhelper --type=gpu-process doing GPU work on every game frame
     # (about 0.24 ms/frame, 2.55% GPU time at 104 FPS in a test). Takes effect on the next Steam restart.
@@ -2380,7 +2431,14 @@ $WindowsTweakProfiles = [ordered]@{
     "SNIPPINGTOOLBG" = @{
         Name        = "Snipping Tool background running off"
         ShortNote   = "Windows 11; keeps Win+Shift+S working"
-        Description = "Adds Snipping Tool (Microsoft.ScreenSketch_8wekyb3d8bbwe) to Windows' AppPrivacy background-deny policy so it stops keeping leftover copies running in the background after you take screenshots. Win+Shift+S, Print Screen, clipboard copy and screenshot notifications keep working normally; closing Snipping Tool exits it cleanly. Windows 11 only; unticking or Restore removes only this entry and hands control back to Windows Settings."
+        Description = "Adds Snipping Tool (Microsoft.ScreenSketch_8wekyb3d8bbwe) to Windows' AppPrivacy background-deny policy (matching Settings > Background app permissions: Never) to block its background tasks and automatic pre-launch. Win+Shift+S, Print Screen, clipboard copy and screenshot notifications keep working normally and closing the editor exits cleanly; note that Windows 11's quick Win+Shift+S / Print Screen capture can still leave hidden SnippingTool.exe copies running when the editor isn't opened and closed. Windows 11 only; unticking or Restore removes only this entry and hands control back to Windows Settings."
+        Services    = @()
+        Tasks       = @()
+    }
+    "AUDIODUCKING" = @{
+        Name        = "Communications audio ducking off (Do nothing)"
+        ShortNote   = "Stops Windows lowering game volume on voice chat"
+        Description = "Sets Windows' Sound > Communications setting to 'Do nothing' (UserDuckingPreference = 3 under HKCU\Software\Microsoft\Multimedia\Audio). By default, Windows lowers game and media volume by 80% whenever it detects voice communications activity (such as Discord, Teams or mic calls). Quality-of-life tweak (no FPS effect); already-open voice apps may need a restart or sign-out to pick it up. Your original value is saved for Restore."
         Services    = @()
         Tasks       = @()
     }
@@ -2542,6 +2600,8 @@ $LegacySteamAuditUndoFile   = Join-Path $LocalInstallDir "steam-audit-undo.txt"
 # in a quiet moment after launch when older than $StoreCacheMaxHours, and by Full Rescan.
 $StoreCacheFile         = Join-Path $UserConfigDir "store-games.json"
 $StoreCacheMaxHours     = 6
+# Saved DPC & Latency Check baseline snapshot (user-triggered via 'Save as baseline' for driver comparisons)
+$DpcBaselineFile        = Join-Path $UserConfigDir "dpc-baseline.json"
 
 # --- STEAM FOSSILIZE (OPT-IN) ---
 # Steam's Fossilize Vulkan layer records the pipelines a game creates so Steam can share shader data.
@@ -2554,7 +2614,7 @@ $StoreCacheMaxHours     = 6
 $DefaultBlockSteamFossilize = $true
 # --- VERSION ---
 # Single source for the version shown in the window, the log and bug reports
-$AppVersion             = "1.3.8"
+$AppVersion             = "1.3.9"
 # Pre-release tag shown after the version, e.g. "beta1". Set to "" for a normal release.
 # Build-ZeroHook.ps1 reads both lines; the exe's numeric FileVersion stays $AppVersion.
 $AppPreRelease          = ""
@@ -2581,6 +2641,32 @@ $Script:PatchNotes = $null
 function Get-PatchNotes {
     if ($null -ne $Script:PatchNotes) { return $Script:PatchNotes }
     $Script:PatchNotes = @(
+    [PSCustomObject]@{
+        Version  = "1.3.9"
+        Date     = "December 2026"
+        Sections = [ordered]@{
+            "New" = @(
+                "Selected-items Auto-Run mode ('Keep only my N blocked items'): if you use Block Selected... (instead of Block Everything) and click Auto-Run: OFF, ZeroHook now asks whether Auto-Run should re-apply only your blocked items or everything under your ticked options. Choosing 'Keep only my N blocked items' stores a per-account selection (AutoRunSelectedIds) that both ZeroHook_AutoBlock and ZeroHook_LauncherReapply honor (surviving versioned launcher folder rotations across Steam, EA app, Epic / EOS, Discord, GOG Galaxy and Corsair iCUE), and updates automatically whenever you use Block Selected... or Restore Selected.... Block Everything and Block Overlay Hooks Only keep working as before.",
+                "PC Health Check - GPU & NVMe PCIe link checks and Dual-CCD Ryzen X3D core parking (now 14 cards + 1 automatic X3D card): added separate GPU PCIe link and NVMe PCIe link cards (reading negotiated/max PCIe lane width and generation via Windows SetupAPI and resolving NVMe SSD model names via cfgmgr32.dll, catching x8/x4/x2/x1 lane drops or slower M.2 slots), plus an automatic Ryzen X3D core parking card on dual-CCD Ryzen 9 X3D CPUs (7900X3D/7950X3D/9900X3D/9950X3D/9950X3D2/7945HX3D) verifying amd3dvcacheSvc, AMD PPM driver, Windows Balanced power plan and Game Mode.",
+                "DPC & Latency Check - GPU driver version, saved Baseline Compare & offline Plain-English Summary: records the installed GPU and driver version in every report header, adds Save as baseline / Clear baseline (dpc-baseline.json) so later runs append Section 7 (Comparison vs Saved Baseline) comparing timer wake-up jitter, nvlddmkm.sys / amdkmdag.sys / igdkmd*.sys and dxgkrnl.sys deltas before and after driver updates, and appends Section 6 (Plain-English Summary) naming any drivers spiking >= 250 us with actionable fixes/tweaks (aligned with the top summary cards and cleanly wrapped to fit narrower windows).",
+                "On-demand Shader Cache Cleaner (Diagnostics -> TOOLS): safely scans and clears DirectX (D3DSCache), NVIDIA (DXCache, GLCache, OptixCache / ComputeCache / NV_Cache), AMD (DxCache / DxcCache / GLCache / VkCache), Intel (ShaderCache), and optional (unticked by default) Steam steamapps\shadercache folders after GPU driver updates or stutter - rejecting symlinks/reparse points, preserving root folders, skipping locked files gracefully and logging to zerohook-changes.log.",
+                "Live DLL Hooks - read-only process runtime health checks: automatically checks the selected game's Windows priority class, Efficiency Mode (EcoQoS power throttling), live system timer resolution (NtQueryTimerResolution), and AppCompatFlags\Layers (Fullscreen Optimizations disabled, legacy compatibility shims, DPI overrides) - works even on kernel anti-cheat protected games.",
+                "MSI Mode & Interrupts - read-only problem callout banner: flags MSI/MSI-X-capable PCI devices stuck on legacy shared Line IRQ (DEVPKEY_PciDevice_InterruptSupport) or multiple high-bandwidth controllers manually pinned to the same CPU core (shown above the table and included in Copy summary).",
+                "In-app Change History viewer & Blocker quick search: added Change History... (Diagnostics -> TOOLS) for searchable, category-filtered, date-grouped browsing of zerohook-changes.log, plus a live Search items... box in the Blocker Activity & Scan Log toolbar (with a cleaner 2-row layout, auto-expanding matching app groups, cleared by Reset View).",
+                "New opt-in Windows tweak - Communications audio ducking off (now 15 optional tweaks / 104 settings): sets Windows' Sound > Communications (UserDuckingPreference = 3) to Do nothing so voice chat apps (Discord, Teams, etc.) don't lower game volume by 80% (off by default, 100% reversible).",
+                "Silicon Tuner read-only support: added SiliconTuner.exe / SiliconTunerHelper.exe to OC / UV & GPU tools (read-only CLOSE FOR GAMING card below ThrottleStop), Running apps, and concurrent GPU monitor contention detection (never blocked)."
+            )
+            "Improved" = @(
+                "Tailored Turn Auto-Run OFF confirmation: clicking Auto-Run: ON now shows a clear confirmation (with Keep Auto-Run ON as the safe default button) explaining that Auto-Run only runs briefly after sign-in and exits, listing only the dependent features active on your PC (ZeroHook_LauncherReapply, RGB protector, OC / UV auto-close tools, automatic updates), reassuring that current blocks and any selected-items list stay saved, and seamlessly preserving your saved SelectedOnly / OverlaysOnly scope when turned back on.",
+                "PC Health Check layout & card grouping: paired GPU PCIe link and NVMe PCIe link side-by-side under Resizable BAR and GPU Scheduling (HAGS), and switched the card container from UniformGrid to a per-row Auto 2-column Grid with tighter spacing so all 14 cards fit cleanly in the default window without bottom clipping.",
+                "Snipping Tool background tweak wording & Overlay FPS cost card: clarified the Snipping Tool background running off tweak description (blocks background tasks and automatic pre-launch like Settings > Never, while Windows 11 quick Win+Shift+S captures can still leave hidden copies in memory when the editor isn't opened and closed), and added WebView2 Chromium GPU/VRAM load to the Windows extras, AI, telemetry & updaters card in Overlay & app FPS cost.",
+                "Full documentation & in-app Guide sync: updated README.md, docs/ZeroHook-Documentation.pdf, and the in-app Guide tab together (including clarified Steam Fossilize and Anti-cheat & multiplayer games notes and all recent features/options)."
+            )
+            "Fixed" = @(
+                "Launcher relaunch re-apply (ZeroHook_LauncherReapply) undo-record & SYSTEM-SID fixes: Invoke-LauncherReapply now records every newly re-blocked DLL, Vulkan layer and Ubisoft updater task into undo-record.txt (and automatically heals versioned EA app / Discord / Epic / Medal DLLs previously blocked without an undo entry so they show green Blocked instead of Was off and restore cleanly), and resolves the active user's SID when running as SYSTEM so Block Overlay Hooks Only and SelectedOnly scopes are always honored."
+            )
+        }
+    },
     [PSCustomObject]@{
         Version  = "1.3.8"
         Date     = "December 2026"
@@ -6306,6 +6392,7 @@ function Get-AppGroupName {
         elseif ($s -match "(?<![a-z])(hwinfo(64|32)|hwmonitor|gpu-z|librehardwaremonitor|openhardwaremonitor|aida64)(?![a-z])") { "HARDWARE MONITORS" }
         elseif ($s -match "precision ?x1|precisionx_x64") { "EVGA PRECISION X1" }
         elseif ($s -match "(?<![a-z])nv-?uv(?:-?play)?(?![a-z])") { "NV-UV PLAY" }
+    elseif ($s -match "(?<![a-z])silicontuner(helper)?(?![a-z])") { "SILICON TUNER" }
         elseif ($s -match "nvidia|nvspcap") { "NVIDIA" }
         elseif ($s -match "\\amd\\|amddvr|startdvr|amd_dc_opt|(?<![a-z])startcn|amdihk|ryzen ?master|rsservcmd|radeonsoftware|amdrsserv|amdrssrcext|amd external events|atiesrxx|atieclxx") { "AMD" }
         elseif ($s -match "hewlett-packard|hp support assistant|hpapphelpercap|hpdiagscap|hpnetworkcap|hpsysinfocap|hp comm recover|hpprintscandoctor|hpappprintscandoctor|hp print scan doctor|hpprinterhealthmonitor|hpmedianetwork") { "HP" }
@@ -10339,6 +10426,246 @@ function Get-ZeroHookUiText {
   {
     "en": "{0} {1}  |  {2} currently blocked  |  {3} total",
     "zh": "{0} {1}  |  {2} \u9879\u5df2\u62e6\u622a  |  \u5171 {3} \u9879"
+  },
+  {
+    "en": "Turn Auto-Run ON - ZeroHook",
+    "zh": "\u5f00\u542f\u81ea\u52a8\u8fd0\u884c - ZeroHook"
+  },
+  {
+    "en": "Bug reports, logs, debug mode, profile backup, shader cache cleaner and change history",
+    "zh": "\u9519\u8bef\u62a5\u544a\u3001\u65e5\u5fd7\u3001\u8c03\u8bd5\u6a21\u5f0f\u3001\u914d\u7f6e\u5907\u4efd\u3001\u7740\u8272\u5668\u7f13\u5b58\u6e05\u7406\u53ca\u53d8\u66f4\u5386\u53f2"
+  },
+  {
+    "en": "Save your ZeroHook options, Windows tweaks, Game launchers, RGB protector, OC / UV tools and Exclusions List to a JSON file",
+    "zh": "\u5c06 ZeroHook \u9009\u9879\u3001Windows \u4f18\u5316\u3001\u6e38\u620f\u542f\u52a8\u5668\u3001RGB \u706f\u5149\u4fdd\u62a4\u3001\u8d85\u9891/\u964d\u538b\u5de5\u5177\u53ca\u6392\u9664\u540d\u5355\u4fdd\u5b58\u4e3a JSON \u6587\u4ef6"
+  },
+  {
+    "en": "TOOLS",
+    "zh": "\u5de5\u5177"
+  },
+  {
+    "en": "Shader Cache Cleaner...",
+    "zh": "\u7740\u8272\u5668\u7f13\u5b58\u6e05\u7406..."
+  },
+  {
+    "en": "Scan and safely clear stale DirectX, NVIDIA, AMD, Intel or Steam shader caches after driver or game updates",
+    "zh": "\u5728\u9a71\u52a8\u6216\u6e38\u620f\u66f4\u65b0\u540e\u626b\u63cf\u5e76\u6e05\u7406\u8fc7\u671f\u7684 DirectX\u3001NVIDIA\u3001AMD\u3001Intel \u6216 Steam \u7740\u8272\u5668\u7f13\u5b58"
+  },
+  {
+    "en": "Change History...",
+    "zh": "\u53d8\u66f4\u5386\u53f2..."
+  },
+  {
+    "en": "Browse everything ZeroHook blocked, restored, updated or cleaned (from zerohook-changes.log)",
+    "zh": "\u67e5\u770b ZeroHook \u7684\u62e6\u622a\u3001\u6062\u590d\u3001\u66f4\u65b0\u53ca\u6e05\u7406\u8bb0\u5f55\uff08\u6765\u81ea zerohook-changes.log\uff09"
+  },
+  {
+    "en": "Optional, reversible Windows tweaks (all off by default): Fault Tolerant Heap (FTH) off, Sleep Study diagnostics off, MMCSS CPU reserve (20% -> 10%), Windows Dynamic Lighting off, network adapter (NIC) power-saving off, USB Selective Suspend & USB 3 LPM off (AC, desktops), PCIe ASPM off (AC, desktops), Windows Fast Startup off, File Explorer preloading off (Win11), Win32 Long Paths enabled, Taskbar 'End task' button (Win11 23H2+), Startup app delay off (SSDs), Snipping Tool background running off (Win11), Communications audio ducking off, and SysMain off (SSDs only, mostly 8-16 GB RAM). Click to view explanations and choose any you want.",
+    "zh": "\u53ef\u9009\u4e14\u53ef\u6062\u590d\u7684 Windows \u4f18\u5316\uff08\u9ed8\u8ba4\u5168\u90e8\u5173\u95ed\uff09\uff1a\u5173\u95ed\u5bb9\u9519\u5806\uff08FTH\uff09\u3001\u7761\u7720\u7814\u7a76\u8bca\u65ad\uff1bMMCSS CPU \u4fdd\u7559\u6bd4\u4f8b\u4ece 20% \u964d\u81f3 10%\uff1b\u5173\u95ed Windows \u52a8\u6001\u7167\u660e\u3001\u7f51\u5361\u8282\u80fd\u3001USB \u9009\u62e9\u6027\u6682\u505c\u53ca USB 3 LPM\uff08\u53f0\u5f0f\u673a\u4ea4\u6d41\u4f9b\u7535\uff09\u3001PCIe ASPM\uff08\u53f0\u5f0f\u673a\u4ea4\u6d41\u4f9b\u7535\uff09\u3001Windows \u5feb\u901f\u542f\u52a8\u3001\u6587\u4ef6\u8d44\u6e90\u7ba1\u7406\u5668\u9884\u52a0\u8f7d\uff08Win11\uff09\uff1b\u542f\u7528 Win32 \u957f\u8def\u5f84\u3001\u4efb\u52a1\u680f\u7ed3\u675f\u4efb\u52a1\u6309\u94ae\uff08Win11 23H2+\uff09\uff1b\u5173\u95ed\u542f\u52a8\u5e94\u7528\u5ef6\u8fdf\uff08SSD\uff09\u3001\u622a\u56fe\u5de5\u5177\u540e\u53f0\u8fd0\u884c\uff08Win11\uff09\u3001\u901a\u4fe1\u6d3b\u52a8\u81ea\u52a8\u964d\u4f4e\u97f3\u91cf\uff0c\u4ee5\u53ca SysMain\uff08\u4ec5 SSD\uff0c\u4e3b\u8981\u9002\u7528\u4e8e 8\u201316 GB \u5185\u5b58\uff09\u3002\u70b9\u51fb\u67e5\u770b\u8bf4\u660e\u5e76\u6309\u9700\u9009\u62e9\u3002"
+  },
+  {
+    "en": "Manage GPU/CPU overclocking, undervolting and monitoring tools: MSI Afterburner Power percent fix and opt-in sign-in auto-close, ASUS GPU Tweak III, EVGA Precision X1 and NV-UV Play opt-in sign-in auto-close, mVolt+, Silicon Tuner, Ryzen Master, Intel XTU, FanControl, ThrottleStop and HWiNFO.",
+    "zh": "\u7ba1\u7406 GPU/CPU \u8d85\u9891\u3001\u964d\u538b\u53ca\u76d1\u63a7\u5de5\u5177\uff1aMSI Afterburner \u529f\u8017\u767e\u5206\u6bd4\u4fee\u590d\u53ca\u53ef\u9009\u767b\u5f55\u540e\u81ea\u52a8\u5173\u95ed\uff0cASUS GPU Tweak III\u3001EVGA Precision X1 \u53ca NV-UV Play \u53ef\u9009\u767b\u5f55\u540e\u81ea\u52a8\u5173\u95ed\uff0c\u4ee5\u53ca mVolt+\u3001Silicon Tuner\u3001Ryzen Master\u3001Intel XTU\u3001FanControl\u3001ThrottleStop \u548c HWiNFO\u3002"
+  },
+  {
+    "en": "Watched apps currently open (launchers, overlays, RGB, GPU tuning tools, hardware monitors) with tips. ZeroHook never closes open apps on its own.",
+    "zh": "\u663e\u793a\u5f53\u524d\u6253\u5f00\u7684\u53d7\u5173\u6ce8\u5e94\u7528\uff08\u542f\u52a8\u5668\u3001\u8986\u76d6\u5c42\u3001RGB\u3001GPU \u8c03\u6821\u5de5\u5177\u3001\u786c\u4ef6\u76d1\u63a7\u5de5\u5177\uff09\u53ca\u63d0\u793a\u3002ZeroHook \u4e0d\u4f1a\u81ea\u884c\u5173\u95ed\u6253\u5f00\u7684\u5e94\u7528\u3002"
+  },
+  {
+    "en": "Filter items by keyword (e.g. copilot, steam, xbox, nv, widgets)",
+    "zh": "\u6309\u5173\u952e\u8bcd\u7b5b\u9009\u9879\u76ee\uff08\u4f8b\u5982 copilot\u3001steam\u3001xbox\u3001nv\u3001widgets\uff09"
+  },
+  {
+    "en": "Search items...",
+    "zh": "\u641c\u7d22\u9879\u76ee..."
+  },
+  {
+    "en": "Reset search, category and app filters back to All, and collapse fully blocked apps again",
+    "zh": "\u91cd\u7f6e\u641c\u7d22\u3001\u7c7b\u522b\u548c\u5e94\u7528\u7b5b\u9009\u4e3a\u5168\u90e8\uff0c\u5e76\u91cd\u65b0\u6298\u53e0\u5df2\u5b8c\u5168\u62e6\u622a\u7684\u5e94\u7528"
+  },
+  {
+    "en": "Checks RAM speed (XMP/EXPO), monitor Hz, ReBAR, HAGS, GPU & NVMe PCIe links, Windowed/VRR, Game Mode, Power Plan, Core isolation, FTH, WerSvc, Page file and Drive health.",
+    "zh": "\u68c0\u67e5\u5185\u5b58\u901f\u5ea6\uff08XMP/EXPO\uff09\u3001\u663e\u793a\u5668\u5237\u65b0\u7387\u3001ReBAR\u3001HAGS\u3001GPU \u4e0e NVMe \u7684 PCIe \u94fe\u8def\u3001\u7a97\u53e3\u4f18\u5316/VRR\u3001\u6e38\u620f\u6a21\u5f0f\u3001\u7535\u6e90\u8ba1\u5212\u3001\u6838\u5fc3\u9694\u79bb\u3001FTH\u3001WerSvc\u3001\u5206\u9875\u6587\u4ef6\u53ca\u78c1\u76d8\u5065\u5eb7\u3002"
+  },
+  {
+    "en": "Save as baseline",
+    "zh": "\u4fdd\u5b58\u4e3a\u57fa\u7ebf"
+  },
+  {
+    "en": "Save this run as your baseline so future runs show a side-by-side comparison (for example before and after a GPU driver update)",
+    "zh": "\u5c06\u672c\u6b21\u68c0\u6d4b\u4fdd\u5b58\u4e3a\u57fa\u7ebf\uff0c\u4f7f\u540e\u7eed\u68c0\u6d4b\u663e\u793a\u5e76\u6392\u5bf9\u6bd4\u7ed3\u679c\uff08\u4f8b\u5982 GPU \u9a71\u52a8\u66f4\u65b0\u524d\u540e\uff09"
+  },
+  {
+    "en": "Clear baseline",
+    "zh": "\u6e05\u9664\u57fa\u7ebf"
+  },
+  {
+    "en": "Remove the saved DPC baseline",
+    "zh": "\u79fb\u9664\u5df2\u4fdd\u5b58\u7684 DPC \u57fa\u7ebf"
+  },
+  {
+    "en": "Baseline: none saved (run a check, then click 'Save as baseline' before changing drivers)",
+    "zh": "\u57fa\u7ebf\uff1a\u5c1a\u672a\u4fdd\u5b58\uff08\u8fd0\u884c\u68c0\u6d4b\u540e\uff0c\u5728\u66f4\u6362\u9a71\u52a8\u524d\u70b9\u51fb\u4fdd\u5b58\u4e3a\u57fa\u7ebf\uff09"
+  },
+  {
+    "en": "Shader Cache Cleaner - ZeroHook",
+    "zh": "\u7740\u8272\u5668\u7f13\u5b58\u6e05\u7406 - ZeroHook"
+  },
+  {
+    "en": "Shader Cache Cleaner",
+    "zh": "\u7740\u8272\u5668\u7f13\u5b58\u6e05\u7406"
+  },
+  {
+    "en": "Safely clear stale GPU shader caches after driver updates or game stutters. Close games first; locked files in use are skipped automatically and game saves/configs are never touched.",
+    "zh": "\u5728\u9a71\u52a8\u66f4\u65b0\u6216\u6e38\u620f\u5361\u987f\u540e\u6e05\u7406\u8fc7\u671f GPU \u7740\u8272\u5668\u7f13\u5b58\u3002\u8bf7\u5148\u5173\u95ed\u6e38\u620f\uff1b\u81ea\u52a8\u8df3\u8fc7\u6b63\u5728\u4f7f\u7528\u7684\u9501\u5b9a\u6587\u4ef6\uff0c\u4e0d\u5904\u7406\u6e38\u620f\u5b58\u6863\u6216\u914d\u7f6e\u3002"
+  },
+  {
+    "en": "Clean Selected",
+    "zh": "\u6e05\u7406\u9009\u4e2d\u9879"
+  },
+  {
+    "en": "Scanning shader caches...",
+    "zh": "\u6b63\u5728\u626b\u63cf\u7740\u8272\u5668\u7f13\u5b58..."
+  },
+  {
+    "en": "Change History - ZeroHook",
+    "zh": "\u53d8\u66f4\u5386\u53f2 - ZeroHook"
+  },
+  {
+    "en": "Change History",
+    "zh": "\u53d8\u66f4\u5386\u53f2"
+  },
+  {
+    "en": "Everything ZeroHook blocked, restored, updated or cleaned across GUI, Auto-Run and Launcher Reapply sessions (kept for 90 days in zerohook-changes.log).",
+    "zh": "\u67e5\u770b ZeroHook \u5728 GUI\u3001\u81ea\u52a8\u8fd0\u884c\u548c\u542f\u52a8\u5668\u91cd\u65b0\u5e94\u7528\u671f\u95f4\u7684\u6240\u6709\u62e6\u622a\u3001\u6062\u590d\u3001\u66f4\u65b0\u53ca\u6e05\u7406\u64cd\u4f5c\uff08zerohook-changes.log \u4fdd\u7559 90 \u5929\uff09\u3002"
+  },
+  {
+    "en": "Search history...",
+    "zh": "\u641c\u7d22\u5386\u53f2..."
+  },
+  {
+    "en": "Open raw log",
+    "zh": "\u6253\u5f00\u539f\u59cb\u65e5\u5fd7"
+  },
+  {
+    "en": "Copy visible",
+    "zh": "\u590d\u5236\u53ef\u89c1\u5185\u5bb9"
+  },
+  {
+    "en": "Done. Click 'Save as baseline' before changing drivers, or 'Copy report' to paste into any AI.",
+    "zh": "\u68c0\u6d4b\u5b8c\u6210\u3002\u66f4\u6362\u9a71\u52a8\u524d\u53ef\u70b9\u51fb\u4fdd\u5b58\u4e3a\u57fa\u7ebf\uff0c\u6216\u70b9\u51fb\u590d\u5236\u62a5\u544a\uff0c\u5c06\u5176\u63d0\u4f9b\u7ed9 AI \u5206\u6790\u3002"
+  },
+  {
+    "en": "Communications audio ducking off (Do nothing)",
+    "zh": "\u5173\u95ed\u901a\u4fe1\u6d3b\u52a8\u81ea\u52a8\u964d\u4f4e\u97f3\u91cf"
+  },
+  {
+    "en": "Stops Windows lowering game volume on voice chat",
+    "zh": "\u9632\u6b62 Windows \u5728\u8bed\u97f3\u804a\u5929\u65f6\u964d\u4f4e\u6e38\u620f\u97f3\u91cf"
+  },
+  {
+    "en": "Sets Windows' Sound > Communications setting to 'Do nothing' (UserDuckingPreference = 3 under HKCU\\Software\\Microsoft\\Multimedia\\Audio). By default, Windows lowers game and media volume by 80% whenever it detects voice communications activity (such as Discord, Teams or mic calls). Quality-of-life tweak (no FPS effect); already-open voice apps may need a restart or sign-out to pick it up. Your original value is saved for Restore.",
+    "zh": "\u5c06 Windows \u7684\u58f0\u97f3 > \u901a\u4fe1\u8bbe\u7f6e\u4e3a\u201c\u4e0d\u6267\u884c\u4efb\u4f55\u64cd\u4f5c\u201d\uff08HKCU\\Software\\Microsoft\\Multimedia\\Audio \u4e2d UserDuckingPreference = 3\uff09\u3002\u9ed8\u8ba4\u60c5\u51b5\u4e0b\uff0cWindows \u68c0\u6d4b\u5230\u8bed\u97f3\u901a\u4fe1\u6d3b\u52a8\uff08\u5982 Discord\u3001Teams \u6216\u9ea6\u514b\u98ce\u901a\u8bdd\uff09\u65f6\u4f1a\u5c06\u6e38\u620f\u53ca\u5a92\u4f53\u97f3\u91cf\u964d\u4f4e 80%\u3002\u6b64\u9879\u4ec5\u6539\u5584\u4f7f\u7528\u4f53\u9a8c\uff0c\u4e0d\u5f71\u54cd\u5e27\u7387\uff1b\u5df2\u6253\u5f00\u7684\u8bed\u97f3\u5e94\u7528\u53ef\u80fd\u9700\u8981\u91cd\u542f\u6216\u6ce8\u9500\u540e\u624d\u751f\u6548\u3002\u539f\u59cb\u503c\u5c06\u4fdd\u7559\u7528\u4e8e\u6062\u590d\u3002"
+  },
+  {
+    "en": "What should Auto-Run re-apply at sign-in?",
+    "zh": "\u81ea\u52a8\u8fd0\u884c\u5e94\u5728\u767b\u5f55\u65f6\u91cd\u65b0\u5e94\u7528\u54ea\u4e9b\u62e6\u622a\u89c4\u5219\uff1f"
+  },
+  {
+    "en": "Keep only my {0} blocked items",
+    "zh": "\u4ec5\u4fdd\u7559\u5df2\u62e6\u622a\u7684 {0} \u9879"
+  },
+  {
+    "en": "Block everything",
+    "zh": "\u5168\u9762\u62e6\u622a"
+  },
+  {
+    "en": "ZeroHook sees {0} items you blocked and {1} other active items under your ticked options.",
+    "zh": "ZeroHook \u68c0\u6d4b\u5230\u4f60\u5df2\u62e6\u622a {0} \u9879\uff0c\u6240\u9009\u9009\u9879\u4e0b\u8fd8\u6709 {1} \u4e2a\u6d3b\u52a8\u9879\u76ee\u3002"
+  },
+  {
+    "en": "- Keep only my {0} blocked items: Auto-Run only re-applies those {0} items and leaves the other {1} alone. Using Block Selected... or Restore Selected... later updates this list automatically.",
+    "zh": "- \u4ec5\u4fdd\u7559\u5df2\u62e6\u622a\u7684 {0} \u9879\uff1a\u81ea\u52a8\u8fd0\u884c\u53ea\u91cd\u65b0\u5e94\u7528\u8fd9 {0} \u9879\u7684\u62e6\u622a\u89c4\u5219\uff0c\u4e0d\u5904\u7406\u53e6\u5916 {1} \u9879\u3002\u4ee5\u540e\u4f7f\u7528\u62e6\u622a\u9009\u4e2d\u9879\u6216\u6062\u590d\u9009\u4e2d\u9879\u65f6\uff0c\u5217\u8868\u5c06\u81ea\u52a8\u66f4\u65b0\u3002"
+  },
+  {
+    "en": "- Block everything (except Exclusions): Auto-Run blocks all {0} items under your ticked options (except your Exclusions List) at the next sign-in.",
+    "zh": "- \u5168\u9762\u62e6\u622a\uff08\u6392\u9664\u540d\u5355\u9664\u5916\uff09\uff1a\u4e0b\u6b21\u767b\u5f55\u65f6\uff0c\u81ea\u52a8\u8fd0\u884c\u5c06\u62e6\u622a\u5df2\u52fe\u9009\u9009\u9879\u4e0b\u7684\u5168\u90e8 {0} \u9879\uff08\u6392\u9664\u540d\u5355\u4e2d\u7684\u9879\u76ee\u9664\u5916\uff09\u3002"
+  },
+  {
+    "en": "Yes = Keep only my {0} blocked items",
+    "zh": "\u662f = \u4ec5\u4fdd\u7559\u5df2\u62e6\u622a\u7684 {0} \u9879"
+  },
+  {
+    "en": "No = Block everything except Exclusions",
+    "zh": "\u5426 = \u5168\u9762\u62e6\u622a\uff08\u6392\u9664\u540d\u5355\u9664\u5916\uff09"
+  },
+  {
+    "en": "Cancel = Leave Auto-Run OFF",
+    "zh": "\u53d6\u6d88 = \u4fdd\u6301\u81ea\u52a8\u8fd0\u884c\u5173\u95ed"
+  },
+  {
+    "en": "Select one or more caches to clear.",
+    "zh": "\u8bf7\u9009\u62e9\u4e00\u4e2a\u6216\u591a\u4e2a\u8981\u6e05\u7406\u7684\u7f13\u5b58\u3002"
+  },
+  {
+    "en": "Selected: {0} cache(s), {1} file(s) ({2}).",
+    "zh": "\u5df2\u9009\uff1a{0} \u4e2a\u7f13\u5b58\uff0c{1} \u4e2a\u6587\u4ef6\uff08{2}\uff09\u3002"
+  },
+  {
+    "en": "No DirectX, NVIDIA, AMD, Intel or Steam shader cache folders were found.",
+    "zh": "\u672a\u627e\u5230 DirectX\u3001NVIDIA\u3001AMD\u3001Intel \u6216 Steam \u7740\u8272\u5668\u7f13\u5b58\u76ee\u5f55\u3002"
+  },
+  {
+    "en": "Nothing to clean.",
+    "zh": "\u6ca1\u6709\u9700\u8981\u6e05\u7406\u7684\u5185\u5bb9\u3002"
+  },
+  {
+    "en": "{0} ({1} files)",
+    "zh": "{0}\uff08{1} \u4e2a\u6587\u4ef6\uff09"
+  },
+  {
+    "en": "Clear {0} shader cache(s) ({1})?",
+    "zh": "\u6e05\u7406 {0} \u4e2a\u7740\u8272\u5668\u7f13\u5b58\uff08{1}\uff09\uff1f"
+  },
+  {
+    "en": "The following shader caches will be cleared:",
+    "zh": "\u5c06\u6e05\u7406\u4ee5\u4e0b\u7740\u8272\u5668\u7f13\u5b58\uff1a"
+  },
+  {
+    "en": "Games will rebuild shaders cleanly on their next launch. Locked files currently in use by Windows or drivers are skipped safely.",
+    "zh": "\u6e38\u620f\u5c06\u5728\u4e0b\u6b21\u542f\u52a8\u65f6\u91cd\u65b0\u751f\u6210\u7740\u8272\u5668\u3002\u5c06\u8df3\u8fc7 Windows \u6216\u9a71\u52a8\u6b63\u5728\u4f7f\u7528\u7684\u9501\u5b9a\u6587\u4ef6\u3002"
+  },
+  {
+    "en": "Clear caches",
+    "zh": "\u6e05\u7406\u7f13\u5b58"
+  },
+  {
+    "en": "Cleared {0} file(s) ({1} freed{2}).",
+    "zh": "\u5df2\u6e05\u7406 {0} \u4e2a\u6587\u4ef6\uff08\u91ca\u653e {1}{2}\uff09\u3002"
+  },
+  {
+    "en": ", skipped {0} locked file(s)",
+    "zh": "\uff0c\u8df3\u8fc7 {0} \u4e2a\u9501\u5b9a\u6587\u4ef6"
+  },
+  {
+    "en": "Showing newest {0} of {1} matching ({2} total)",
+    "zh": "\u663e\u793a\u5339\u914d\u7684 {1} \u6761\u4e2d\u6700\u65b0\u7684 {0} \u6761\uff08\u5171 {2} \u6761\uff09"
+  },
+  {
+    "en": "{0} of {1} entries",
+    "zh": "{0} / {1} \u6761\u8bb0\u5f55"
+  },
+  {
+    "en": "Copied {0} line(s).",
+    "zh": "\u5df2\u590d\u5236 {0} \u884c\u3002"
+  },
+  {
+    "en": "No change log file yet.",
+    "zh": "\u5c1a\u65e0\u53d8\u66f4\u65e5\u5fd7\u6587\u4ef6\u3002"
+  },
+  {
+    "en": "Baseline saved: {0} ({1}, {2}s) - future runs compare against it",
+    "zh": "\u57fa\u7ebf\u5df2\u4fdd\u5b58\uff1a{0}\uff08{1}\uff0c{2} \u79d2\uff09- \u540e\u7eed\u68c0\u6d4b\u5c06\u4e0e\u6b64\u57fa\u7ebf\u6bd4\u8f83"
   }
 ]
 '@
@@ -10398,7 +10725,8 @@ function Show-ZeroHookMessage {
         [string]$CancelText = "",
         [ValidateSet("Info", "Question", "Warning", "Error", "Danger")][string]$Kind = "Info",
         [string]$CheckText = "",
-        $CheckState = $null
+        $CheckState = $null,
+        [switch]$DefaultCancel
     )
     try {
         [xml]$msgXaml = @"
@@ -10454,7 +10782,12 @@ $ThemeResources
         if ($CancelText) {
             $cancel.Content = (Get-ZeroHookUiText $CancelText)
             $cancel.IsCancel = $true
-            if ($Kind -eq "Danger") { $cancel.IsDefault = $true } else { $ok.IsDefault = $true }
+            if ($Kind -eq "Danger" -or $DefaultCancel) { $cancel.IsDefault = $true } else { $ok.IsDefault = $true }
+            if ($DefaultCancel) {
+                $cancel.Background = (Get-CachedBrush "#1D4ED8")
+                $cancel.BorderBrush = (Get-CachedBrush "#2563EB")
+                $cancel.Foreground = (Get-CachedBrush "#FFFFFF")
+            }
         } else {
             $cancel.Visibility = [System.Windows.Visibility]::Collapsed
             $ok.IsDefault = $true; $ok.IsCancel = $true
@@ -10479,6 +10812,149 @@ $ThemeResources
         $icon = switch ($Kind) { "Question" { "Question" } "Warning" { "Warning" } "Error" { "Error" } "Danger" { "Warning" } default { "Information" } }
         return ([System.Windows.MessageBox]::Show($body, $Title, $buttons, [System.Windows.MessageBoxImage]$icon) -eq [System.Windows.MessageBoxResult]::OK)
     }
+}
+
+# Three-choice dark WPF dialog shown when turning Auto-Run ON while some items are blocked and others remain active.
+# Returns "SelectedOnly", "Everything", or "Cancel".
+function Show-AutoRunScopeDialog {
+    param(
+        [int]$BlockedCount,
+        [int]$ActiveCount
+    )
+    $bWord = if ($BlockedCount -eq 1) { "item" } else { "items" }
+    $aWord = if ($ActiveCount -eq 1) { "item" } else { "items" }
+    $totalCount = $BlockedCount + $ActiveCount
+    $heading = (Get-ZeroHookUiText "What should Auto-Run re-apply at sign-in?")
+    $body = "ZeroHook sees $BlockedCount $bWord you blocked and $ActiveCount other active $aWord under your ticked options.`n`n" +
+            "- Keep only my $BlockedCount blocked $($bWord): Auto-Run only re-applies those $BlockedCount $bWord and leaves the other $ActiveCount alone. Using Block Selected... or Restore Selected... later updates this list automatically.`n`n" +
+            "- Block everything (except Exclusions): Auto-Run blocks all $totalCount items under your ticked options (except your Exclusions List) at the next sign-in."
+    if ((Get-ZeroHookUiCulture) -eq 'zh-CN') {
+        $body = ((Get-ZeroHookUiText 'ZeroHook sees {0} items you blocked and {1} other active items under your ticked options.') -f $BlockedCount, $ActiveCount) + "`n`n" +
+                ((Get-ZeroHookUiText '- Keep only my {0} blocked items: Auto-Run only re-applies those {0} items and leaves the other {1} alone. Using Block Selected... or Restore Selected... later updates this list automatically.') -f $BlockedCount, $ActiveCount) + "`n`n" +
+                ((Get-ZeroHookUiText '- Block everything (except Exclusions): Auto-Run blocks all {0} items under your ticked options (except your Exclusions List) at the next sign-in.') -f $totalCount)
+    }
+    try {
+        [xml]$scopeXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Turn Auto-Run ON - ZeroHook"
+        Width="590" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="#131316" Foreground="#E4E4E7"
+        FontFamily="Segoe UI" UseLayoutRounding="True">
+    <Window.Resources>
+$ThemeResources
+    </Window.Resources>
+    <StackPanel Margin="22,18,22,18">
+        <TextBlock x:Name="ScopeHeading" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" Foreground="#FFFFFF"/>
+        <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+            <TextBlock x:Name="ScopeText" FontSize="13.5" LineHeight="20" TextWrapping="Wrap" Foreground="#D4D4D8"/>
+        </ScrollViewer>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button x:Name="BtnScopeSelected" Height="34" MinWidth="120" Padding="14,0" FontWeight="SemiBold"/>
+            <Button x:Name="BtnScopeEverything" Height="34" MinWidth="120" Padding="14,0" Margin="8,0,0,0" FontWeight="SemiBold"/>
+            <Button x:Name="BtnScopeCancel" Height="34" MinWidth="88" Padding="14,0" Margin="8,0,0,0" FontWeight="SemiBold"/>
+        </StackPanel>
+    </StackPanel>
+</Window>
+"@
+        Convert-ZeroHookUiXml $scopeXaml
+        $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $scopeXaml))
+        $owner = $null
+        if ($Window -and $Window.IsVisible) {
+            $owner = $Window
+            foreach ($w in @($Window.OwnedWindows)) { if ($w.IsVisible -and $w.IsActive) { $owner = $w } }
+        }
+        if ($owner) { $win.Owner = $owner } else { $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen }
+        Enable-DarkTitleBar $win
+        if ($ZeroHookLogo) { $win.Icon = $ZeroHookLogo }
+        $win.FindName("ScopeHeading").Text = $heading
+        $win.FindName("ScopeText").Text = $body
+
+        $btnSel = $win.FindName("BtnScopeSelected")
+        $btnAll = $win.FindName("BtnScopeEverything")
+        $btnCan = $win.FindName("BtnScopeCancel")
+        $btnSel.Content = if ((Get-ZeroHookUiCulture) -eq 'zh-CN') { (Get-ZeroHookUiText 'Keep only my {0} blocked items') -f $BlockedCount } else { "Keep only my $BlockedCount blocked $bWord" }
+        $btnSel.Background = (Get-CachedBrush "#1D4ED8")
+        $btnSel.BorderBrush = (Get-CachedBrush "#2563EB")
+        $btnSel.Foreground = (Get-CachedBrush "#FFFFFF")
+        $btnSel.IsDefault = $true
+        $btnAll.Content = (Get-ZeroHookUiText "Block everything")
+        $btnCan.Content = (Get-ZeroHookUiText "Cancel")
+        $btnCan.IsCancel = $true
+
+        $state = [PSCustomObject]@{ Choice = "Cancel" }
+        $btnSel.Add_Click({ $state.Choice = "SelectedOnly"; $win.Close() })
+        $btnAll.Add_Click({ $state.Choice = "Everything"; $win.Close() })
+        $btnCan.Add_Click({ $state.Choice = "Cancel"; $win.Close() })
+        [void]$win.ShowDialog()
+        return [string]$state.Choice
+    } catch {
+        Write-DiagnosticSkip -Source "UI" -Context "Show Auto-Run scope dialog" -Target "Turn Auto-Run ON" -ErrorRecord $_
+        $fb = "$heading`n`n$body`n`nYes = Keep only my $BlockedCount blocked $bWord`nNo = Block everything except Exclusions`nCancel = Leave Auto-Run OFF"
+        if ((Get-ZeroHookUiCulture) -eq 'zh-CN') {
+            $fb = "$heading`n`n$body`n`n" + ((Get-ZeroHookUiText 'Yes = Keep only my {0} blocked items') -f $BlockedCount) + "`n" + (Get-ZeroHookUiText 'No = Block everything except Exclusions') + "`n" + (Get-ZeroHookUiText 'Cancel = Leave Auto-Run OFF')
+        }
+        $res = [System.Windows.MessageBox]::Show($fb, (Get-ZeroHookUiText "Turn Auto-Run ON - ZeroHook"), [System.Windows.MessageBoxButton]::YesNoCancel, [System.Windows.MessageBoxImage]::Question)
+        if ($res -eq [System.Windows.MessageBoxResult]::Yes) { return "SelectedOnly" }
+        if ($res -eq [System.Windows.MessageBoxResult]::No) { return "Everything" }
+        return "Cancel"
+    }
+}
+
+# Builds the tailored warning body shown when the user clicks Auto-Run: ON to turn Auto-Run off.
+function Build-AutoRunOffWarningText {
+    param(
+        [string]$Scope = "Everything",
+        [int]$SelectedCount = 0,
+        [bool]$HasLauncherReapply = $false,
+        [string]$LauncherWatchText = "",
+        [bool]$RgbProtectorOn = $false,
+        [string[]]$OcAutoCloseNames = @(),
+        [bool]$AutoInstallUpdatesOn = $false,
+        [int]$OtherAccountCount = 0
+    )
+    $sWord = if ($SelectedCount -eq 1) { "item" } else { "items" }
+    $intro = "Auto-Run doesn't stay running in the background - it runs once about 60 seconds after sign-in and exits."
+    $scopeNote = if ($Scope -eq "SelectedOnly" -and $SelectedCount -gt 0) {
+        "Right now it is set to re-apply only your $SelectedCount selected blocked $sWord (leaving unselected items alone). Your current blocks and that selected-items list stay saved if you turn it off."
+    } elseif ($Scope -eq "OverlaysOnly") {
+        "Right now it is set to re-apply only overlay hooks. Your current blocks stay in place if you turn it off."
+    } else {
+        "Your current blocks stay in place if you turn it off, and you can turn it back on at any time."
+    }
+
+    $stops = New-Object 'System.Collections.Generic.List[string]'
+    if ($Scope -eq "SelectedOnly" -and $SelectedCount -gt 0) {
+        [void]$stops.Add("- Sign-in re-apply: your $SelectedCount selected blocked $sWord won't be re-applied if an update turns them back on.")
+    } elseif ($Scope -eq "OverlaysOnly") {
+        [void]$stops.Add("- Sign-in re-apply: overlay hooks won't be re-applied after app or launcher updates.")
+    } else {
+        [void]$stops.Add("- Sign-in re-apply: blocks turned back on by app or Windows updates won't be re-applied at sign-in.")
+    }
+    if ($HasLauncherReapply) {
+        $lrList = if (-not [string]::IsNullOrWhiteSpace($LauncherWatchText) -and $LauncherWatchText -ne "None" -and $LauncherWatchText -ne "Unknown") { $LauncherWatchText } else { "Steam, Epic, GOG Galaxy, EA app, Ubisoft Connect and Discord" }
+        $lrPrefix = if ($Scope -eq "SelectedOnly") { "your selected $lrList" } else { $lrList }
+        [void]$stops.Add("- Launcher relaunch task (ZeroHook_LauncherReapply): $lrPrefix overlay and Vulkan layer blocks won't be re-applied 20 seconds after those apps start.")
+    }
+    if ($RgbProtectorOn) {
+        [void]$stops.Add("- RGB protector is ON: your RGB lighting won't be applied at sign-in.")
+    }
+    $ocList = @($OcAutoCloseNames | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($ocList.Count -gt 0) {
+        $ocPronoun = if ($ocList.Count -eq 1) { "it" } else { "they" }
+        [void]$stops.Add("- OC / UV sign-in auto-close is ON ($($ocList -join ', ')): $ocPronoun will stay open after sign-in.")
+    }
+    if ($AutoInstallUpdatesOn) {
+        [void]$stops.Add("- Install updates automatically is ON: updates will only happen when you open ZeroHook.")
+    }
+
+    $closing = "Future Block Everything runs won't turn Auto-Run back on until you click Auto-Run: OFF yourself."
+    if ($OtherAccountCount -gt 0) {
+        $closing += " Auto-Run stays on for $OtherAccountCount other Windows account$(if ($OtherAccountCount -ne 1) { 's' }) on this PC."
+    }
+
+    return "$intro $scopeNote`n`nWhat stops while Auto-Run is OFF:`n$($stops -join "`n")`n`n$closing"
 }
 
 # Switches debug mode on (for $DebugModeHours hours) or off without restarting ZeroHook
@@ -10687,10 +11163,12 @@ function Get-ExclusionKey {
         $key = $key -replace '\\app-\d+(\.\d+)+\\', '\app-*\'
         $key = $key -replace '\\\d+(\.\d+){2,}(-\d+)?\\', '\*\'
         $key = $key -replace '\\discord_hook\\[0-9a-f]{8,}\\', '\discord_hook\*\'
+        $key = $key -replace '\\discord_hook-\d+\\', '\discord_hook-*\'
         $key = $key -replace '\\recorder-\d+(\.\d+)+\\', '\recorder-*\'
     }
     if ($key.StartsWith("dll|") -or $key.StartsWith("vulkan|")) {
         $key = $key -replace '\\medalhook_vulkan_\d+\\', '\medalhook_vulkan_*\'
+        $key = $key -replace '\\managedartifacts\\[0-9a-f]{8,}\\', '\managedartifacts\*\'
     }
     if ($key.StartsWith("task|")) {
         $key = $key -replace '\\cuepkg-[0-9a-f]{8,}$', '\cuepkg-*'
@@ -10744,6 +11222,105 @@ function Test-ItemExcluded {
         if ((Get-ExclusionKey $ex) -eq $key) { return $true }
     }
     return $false
+}
+
+# --- AUTO-RUN SELECTED ITEMS LIST ---
+# Per-account normalized item keys (via Get-ExclusionKey) used when AutoRunScope is "SelectedOnly".
+# Storing normalized keys keeps versioned DLLs (Discord, EA app, Epic/EOS managedArtifacts, Medal) and
+# Corsair \cuepkg-* tasks matched after app updates without blocking anything the user left active.
+function Get-AutoRunSelectedIdsSettingName {
+    param([string]$Sid = "")
+    if (-not $Sid) { $Sid = if ($Script:UserContext) { [string]$Script:UserContext.Sid } else { "" } }
+    if ($Sid -match '^S-1-(5-21|12-1)(-\d+)+$') { return "AutoRunSelectedIds_$Sid" }
+    return "AutoRunSelectedIds"
+}
+
+function Get-AutoRunSelectedKeys {
+    param([string]$Sid = "")
+    $out = New-Object 'System.Collections.Generic.List[string]'
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    try {
+        $s = Read-ZeroHookSettings
+        $p = if ($s) { $s.PSObject.Properties[(Get-AutoRunSelectedIdsSettingName -Sid $Sid)] } else { $null }
+        if ($p -and $null -ne $p.Value) {
+            foreach ($raw in @($p.Value)) {
+                $k = Get-ExclusionKey ([string]$raw)
+                if ($k -and $seen.Add($k)) { [void]$out.Add($k) }
+            }
+        }
+    } catch { Write-DiagnosticSkip -Source "SETTINGS" -Context "Read Auto-Run selected items" -Target $SettingsFile -ErrorRecord $_ }
+    return $out.ToArray()
+}
+
+function Set-AutoRunSelectedKeys {
+    param(
+        [string[]]$Keys = @(),
+        [string]$Sid = ""
+    )
+    $clean = New-Object 'System.Collections.Generic.List[string]'
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($raw in @($Keys)) {
+        $k = Get-ExclusionKey ([string]$raw)
+        if ($k -and $seen.Add($k)) { [void]$clean.Add($k) }
+    }
+    $arr = $clean.ToArray()
+    Save-ZeroHookSetting -Name (Get-AutoRunSelectedIdsSettingName -Sid $Sid) -Value ([string[]]$arr)
+    return $arr
+}
+
+function Add-AutoRunSelectedTargets {
+    param(
+        $Targets = @(),
+        [string]$Sid = ""
+    )
+    $cur = @(Get-AutoRunSelectedKeys -Sid $Sid)
+    $add = @($Targets | Where-Object { $_ -and $_.Id } | ForEach-Object { [string]$_.Id })
+    return @(Set-AutoRunSelectedKeys -Keys ($cur + $add) -Sid $Sid)
+}
+
+function Remove-AutoRunSelectedTargets {
+    param(
+        $Targets = @(),
+        [string]$Sid = ""
+    )
+    $cur = @(Get-AutoRunSelectedKeys -Sid $Sid)
+    $remSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($t in @($Targets)) {
+        if ($t -and $t.Id) {
+            $k = Get-ExclusionKey ([string]$t.Id)
+            if ($k) { [void]$remSet.Add($k) }
+        }
+    }
+    $kept = @($cur | Where-Object { -not $remSet.Contains($_) })
+    return @(Set-AutoRunSelectedKeys -Keys $kept -Sid $Sid)
+}
+
+function Clear-AutoRunSelectedKeys {
+    param([string]$Sid = "")
+    $name = Get-AutoRunSelectedIdsSettingName -Sid $Sid
+    $s = Read-ZeroHookSettings
+    $p = if ($s) { $s.PSObject.Properties[$name] } else { $null }
+    if ($p -and @($p.Value).Count -gt 0) {
+        Save-ZeroHookSetting -Name $name -Value ([string[]]@())
+    }
+}
+
+function New-AutoRunSelectedKeySet {
+    param([string]$Sid = "")
+    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($k in @(Get-AutoRunSelectedKeys -Sid $Sid)) {
+        if ($k) { [void]$set.Add($k) }
+    }
+    return ,$set
+}
+
+function Test-ItemInAutoRunSelection {
+    param(
+        [string]$Id,
+        [System.Collections.Generic.HashSet[string]]$SelectedKeySet = $null
+    )
+    if ([string]::IsNullOrWhiteSpace($Id) -or $null -eq $SelectedKeySet -or $SelectedKeySet.Count -eq 0) { return $false }
+    return $SelectedKeySet.Contains((Get-ExclusionKey $Id))
 }
 
 # A ZeroHook block: a deny for Everyone, or for INTERACTIVE (used for NVIDIA's telemetry library, see below)
@@ -12927,6 +13504,21 @@ function Test-MVoltInstalled {
             } finally { $tk.Dispose() }
         }
     } catch { }
+    return $false
+}
+
+function Test-SiliconTunerInstalled {
+    try {
+        if (@(Get-Process -Name "SiliconTuner", "SiliconTunerHelper" -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
+    } catch { }
+    foreach ($cand in @(
+        "$env:ProgramFiles\SiliconTuner",
+        "${env:ProgramFiles(x86)}\SiliconTuner",
+        "$UserLocalAppData\SiliconTuner",
+        "$UserLocalAppData\Programs\SiliconTuner"
+    )) {
+        if ($cand -and (Test-Path -LiteralPath $cand)) { return $true }
+    }
     return $false
 }
 
@@ -15992,6 +16584,17 @@ namespace ZeroHook {
         public string Path;
     }
 
+    public sealed class ProcessRuntimeHealth {
+        public bool ProcessReadable;
+        public uint PriorityClass;
+        public string PriorityName;
+        public bool EcoQoS;
+        public bool TimerReadable;
+        public double TimerResMs;
+        public double TimerMinMs;
+        public double TimerMaxMs;
+    }
+
     public static class ModuleNative {
         const uint TH32CS_SNAPMODULE = 0x00000008;
         const uint TH32CS_SNAPMODULE32 = 0x00000010;
@@ -16028,6 +16631,63 @@ namespace ZeroHook {
         static extern bool IsWow64Process(IntPtr hProcess, out bool wow64Process);
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern uint QueryDosDeviceW(string lpDeviceName, StringBuilder lpTargetPath, uint ucchMax);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern uint GetPriorityClass(IntPtr hProcess);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetProcessInformation(IntPtr hProcess, int ProcessInformationClass, ref PROCESS_POWER_THROTTLING_STATE ProcessInformation, uint ProcessInformationSize);
+        [DllImport("ntdll.dll")]
+        static extern int NtQueryTimerResolution(out uint min, out uint max, out uint cur);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct PROCESS_POWER_THROTTLING_STATE {
+            public uint Version;
+            public uint ControlMask;
+            public uint StateMask;
+        }
+
+        public static ProcessRuntimeHealth GetProcessRuntimeHealth(int pid) {
+            ProcessRuntimeHealth res = new ProcessRuntimeHealth();
+            res.PriorityName = "Unknown";
+            try {
+                uint tMin, tMax, tCur;
+                if (NtQueryTimerResolution(out tMin, out tMax, out tCur) == 0 && tCur > 0) {
+                    res.TimerReadable = true;
+                    res.TimerResMs = tCur / 10000.0;
+                    res.TimerMinMs = tMin / 10000.0;
+                    res.TimerMaxMs = tMax / 10000.0;
+                }
+            } catch { }
+            if (pid <= 0) return res;
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+            if (h == IntPtr.Zero) return res;
+            try {
+                uint prio = GetPriorityClass(h);
+                if (prio != 0) {
+                    res.ProcessReadable = true;
+                    res.PriorityClass = prio;
+                    switch (prio) {
+                        case 0x00000040: res.PriorityName = "Idle"; break;
+                        case 0x00004000: res.PriorityName = "BelowNormal"; break;
+                        case 0x00000020: res.PriorityName = "Normal"; break;
+                        case 0x00008000: res.PriorityName = "AboveNormal"; break;
+                        case 0x00000080: res.PriorityName = "High"; break;
+                        case 0x00000100: res.PriorityName = "Realtime"; break;
+                        default: res.PriorityName = "0x" + prio.ToString("X"); break;
+                    }
+                }
+                try {
+                    PROCESS_POWER_THROTTLING_STATE pts = new PROCESS_POWER_THROTTLING_STATE();
+                    pts.Version = 1;
+                    if (GetProcessInformation(h, 4, ref pts, (uint)Marshal.SizeOf(typeof(PROCESS_POWER_THROTTLING_STATE)))) {
+                        res.ProcessReadable = true;
+                        res.EcoQoS = ((pts.ControlMask & 1u) != 0) && ((pts.StateMask & 1u) != 0);
+                    }
+                } catch { }
+            } finally {
+                CloseHandle(h);
+            }
+            return res;
+        }
 
         public static List<ModuleEntry> GetModules(int pid) {
             IntPtr snap = INVALID_HANDLE_VALUE;
@@ -18116,6 +18776,19 @@ function Get-TargetUndoText {
     if ($Script:UndoRecordReadFailed) { return "" }
     $key = Get-UndoKey -Target $Target
     if ($map.ContainsKey($key)) { return [string]$map[$key] }
+    # Versioned launcher DLLs (EA app, Discord, Epic/EOS managedArtifacts, Medal) blocked by v1.3.7-1.3.8
+    # ZeroHook_LauncherReapply before it wrote undo entries share the same normalized Get-ExclusionKey as the
+    # earlier version already recorded in undo-record.txt; match that so Restore Selected and Auto-Run count them.
+    if ($Target.Kind -eq "DLL" -and $Target.IsBlocked) {
+        $normKey = Get-ExclusionKey $key
+        if ($normKey) {
+            foreach ($mk in $map.Keys) {
+                if ("$mk".StartsWith("dll|") -and (Get-ExclusionKey "$mk") -eq $normKey) {
+                    return [string]$map[$mk]
+                }
+            }
+        }
+    }
     # Backwards compatibility: before 1.3.2, GameBarControllerButton (UseNexusForGameBarEnabled) was stored inside
     # gamebar|xbox|<sid> as button=1 / button=absent / legacy. Fall back only while the button is still blocked.
     if ($Target.Kind -eq "REG" -and $Target.Id -ieq "REG|GameBarControllerButton" -and $Target.IsBlocked) {
@@ -18425,8 +19098,22 @@ function Set-TargetRestored {
     }
     # Put back, so the record lets go of the item; the next block notes it again
     if ($undoText) {
-        try { Remove-UndoEntry -Key (Get-UndoKey -Target $Target) }
-        catch { Write-DiagnosticSkip -Source "UNDO" -Context "Take an item out of the undo record" -Target "$($Target.Id)" -ErrorRecord $_ }
+        try {
+            $exactUndoKey = Get-UndoKey -Target $Target
+            Remove-UndoEntry -Key $exactUndoKey
+            if ($Target.Kind -eq "DLL") {
+                $normUndoKey = Get-ExclusionKey $exactUndoKey
+                $uMapNow = Get-UndoRecordMap
+                if ($normUndoKey -and -not $Script:UndoRecordReadFailed) {
+                    foreach ($mk in @($uMapNow.Keys)) {
+                        if ("$mk" -ne $exactUndoKey -and "$mk".StartsWith("dll|") -and (Get-ExclusionKey "$mk") -eq $normUndoKey) {
+                            $oldDllPath = "$mk".Substring(4)
+                            if (-not (Test-Path -LiteralPath $oldDllPath -PathType Leaf)) { Remove-UndoEntry -Key "$mk" }
+                        }
+                    }
+                }
+            }
+        } catch { Write-DiagnosticSkip -Source "UNDO" -Context "Take an item out of the undo record" -Target "$($Target.Id)" -ErrorRecord $_ }
     }
     if ($changed) {
         # "value=other": the setting held something that isn't a number, which the record can't keep; ZeroHook's value was removed
@@ -20534,7 +21221,15 @@ function Get-OptionsSnapshotText {
     } catch { $parts.Add("RGB protector=?") }
     try { $parts.Add("Game Mode list added=$(@(Get-GameModeAddedGuids).Count)") } catch { $parts.Add("Game Mode list added=?") }
     try { $parts.Add("Auto-Run turned off by user=$(if (Get-AutoRunOffByUser) { 'yes' } else { 'no' })") } catch {}
-    try { $parts.Add("Auto-Run re-applies=$(if ((Get-AutoRunScope) -eq 'OverlaysOnly') { 'overlay hooks only' } else { 'everything' })") } catch {}
+    try {
+        $arScopeSnap = Get-AutoRunScope
+        $arScopeLabel = switch ($arScopeSnap) {
+            'OverlaysOnly' { 'overlay hooks only' }
+            'SelectedOnly' { "selected items only ($(@(Get-AutoRunSelectedKeys).Count))" }
+            default        { 'everything' }
+        }
+        $parts.Add("Auto-Run re-applies=$arScopeLabel")
+    } catch {}
     try { $parts.Add("Exclusions=$(@(Get-SavedExclusions).Count)") } catch {}
     try { $parts.Add("Undo record=$(Get-UndoRecordSummary)") } catch {}
     try {
@@ -21154,19 +21849,38 @@ function Sync-LauncherReapplyTriggersIfDrifted {
 function Invoke-LauncherReapply {
     Enter-AutoRunLock
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $stats = @{ DllBlocked = 0; VkReapplied = 0; TasksDisabled = 0; AlreadyOff = 0; Excluded = 0; Errors = 0 }
+    $stats = @{ DllBlocked = 0; VkReapplied = 0; TasksDisabled = 0; AlreadyOff = 0; Excluded = 0; LeftAlone = 0; Errors = 0 }
     try {
         $ExcludedIds = @(Get-SavedExclusions)
         $exKeySet = New-ExclusionKeySet -ExcludedIds $ExcludedIds
+        $reapplySid = Resolve-ActiveUserSidForSystem
+        $reapplyScope = Get-AutoRunScope -Sid $reapplySid
+        $reapplySelectedOnly = ($reapplyScope -eq "SelectedOnly")
+        $selKeySet = if ($reapplySelectedOnly) { New-AutoRunSelectedKeySet -Sid $reapplySid } else { $null }
         $blockFossilize = [bool](Get-BlockSteamFossilize)
         $targets = Find-LauncherReapplyTargets
         $dllSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+
+        # Record every newly applied block in undo-record.txt so Restore Selected / Restore Everything / SelectedOnly
+        # know ZeroHook blocked it (instead of marking updated versioned DLLs as "Was off").
+        $recordUndo = {
+            param([string]$UndoKey, [string]$State)
+            if ([string]::IsNullOrWhiteSpace($UndoKey) -or [string]::IsNullOrWhiteSpace($State)) { return }
+            try {
+                if (-not (Test-UndoRecordAvailable)) { return }
+                $uMap = Get-UndoRecordMap
+                if (-not $Script:UndoRecordReadFailed -and -not $uMap.ContainsKey($UndoKey)) {
+                    Save-UndoEntries -Pairs @([PSCustomObject]@{ Key = $UndoKey; State = $State })
+                }
+            } catch { Write-DiagnosticSkip -Source "UNDO" -Context "Note item blocked by launcher relaunch" -Target $UndoKey -ErrorRecord $_ }
+        }
 
         $blockOneDll = {
             param([string]$FullPath, [string]$AppLabel)
             if ([string]::IsNullOrWhiteSpace($FullPath) -or -not $dllSeen.Add($FullPath)) { return }
             if (-not (Test-Path -LiteralPath $FullPath -PathType Leaf)) { return }
             if (-not (Test-DllPathSafeForAcl -Path $FullPath)) { return }
+            if ($reapplySelectedOnly -and -not (Test-ItemInAutoRunSelection -Id "DLL|$FullPath" -SelectedKeySet $selKeySet)) { $stats.LeftAlone++; return }
             if (Test-ItemExcluded -Id "DLL|$FullPath" -ExcludedKeySet $exKeySet) { $stats.Excluded++; return }
             try {
                 $acl = Get-Acl -LiteralPath $FullPath -ErrorAction Stop
@@ -21175,6 +21889,7 @@ function Invoke-LauncherReapply {
                 $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($EveryoneSID, "ReadAndExecute", "Deny")))
                 Set-Acl -LiteralPath $FullPath -AclObject $acl -ErrorAction Stop
                 $stats.DllBlocked++
+                & $recordUndo (("dll|$FullPath" -replace '/', '\').ToLowerInvariant()) "deny=0"
                 Write-DiagnosticLog -Level "INFO" -Source "LAUNCHERREAPPLY" -Message "[BLOCKED] DLL | $AppLabel | $(Hide-Username $FullPath) (was active after launcher start)"
                 Add-ChangeJournalLine -Text "BLOCKED | DLL | $AppLabel | $(Hide-Username $FullPath)"
             } catch {
@@ -21297,13 +22012,16 @@ function Invoke-LauncherReapply {
                         $appLabel = "DISCORD"
                     }
                     if (-not $appLabel) { continue }
+                    if ($reapplySelectedOnly -and -not (Test-ItemInAutoRunSelection -Id "VULKAN|$vkKey|$valName" -SelectedKeySet $selKeySet)) { $stats.LeftAlone++; continue }
                     if (Test-ItemExcluded -Id "VULKAN|$vkKey|$valName" -ExcludedKeySet $exKeySet) { $stats.Excluded++; continue }
                     $curVal = $regItem.GetValue($valName)
                     if ($null -ne $curVal -and [int]$curVal -eq 1) { $stats.AlreadyOff++; continue }
                     try {
                         Set-ItemProperty -LiteralPath $vkKey -Name $valName -Value 1 -Type DWord -ErrorAction Stop
                         $stats.VkReapplied++
+                        & $recordUndo (("vulkan|$vkKey|$valName" -replace '/', '\').ToLowerInvariant()) "value=$(ConvertTo-UndoNumber $curVal '0')"
                         Write-DiagnosticLog -Level "INFO" -Source "LAUNCHERREAPPLY" -Message "[RE-APPLIED] VULKAN | $appLabel | $leaf (was $curVal -> 1)"
+                        Add-ChangeJournalLine -Text "BLOCKED | VULKAN | $appLabel | $(Hide-Username $valName)"
                     } catch {
                         $stats.Errors++
                         [void](Write-DiagnosticError -Source "LAUNCHERREAPPLY" -Context "Disable $appLabel Vulkan layer after relaunch" -Target "$vkKey\$leaf" -ErrorRecord $_)
@@ -21313,17 +22031,19 @@ function Invoke-LauncherReapply {
         }
 
         # 8. Ubisoft Connect re-enables its background updater scheduled task on launch: re-disable it when
-        # Block background updaters is on, Auto-Run isn't OverlaysOnly, and the task isn't excluded.
-        if (@($targets.UbisoftDirs).Count -gt 0 -and (Get-AutoRunScope) -ne "OverlaysOnly" -and (Get-OptionalCategoryEnabled "UPDATERS")) {
+        # Block background updaters is on, Auto-Run isn't OverlaysOnly, and the task isn't excluded or unselected.
+        if (@($targets.UbisoftDirs).Count -gt 0 -and $reapplyScope -ne "OverlaysOnly" -and (Get-OptionalCategoryEnabled "UPDATERS")) {
             try {
                 foreach ($uTask in @(Get-ScheduledTask -TaskPath "\Ubisoft\" -ErrorAction SilentlyContinue)) {
                     if (-not $uTask -or "$($uTask.TaskName)" -notmatch '(?i)Ubisoft Connect Background Update') { continue }
                     $uFull = "$($uTask.TaskPath)$($uTask.TaskName)"
+                    if ($reapplySelectedOnly -and -not (Test-ItemInAutoRunSelection -Id "TASK|$uFull" -SelectedKeySet $selKeySet)) { $stats.LeftAlone++; continue }
                     if (Test-ItemExcluded -Id "TASK|$uFull" -ExcludedKeySet $exKeySet) { $stats.Excluded++; continue }
                     if (Test-TaskDisabled $uTask) { $stats.AlreadyOff++; continue }
                     try {
                         Disable-ScheduledTask -TaskName $uTask.TaskName -TaskPath $uTask.TaskPath -ErrorAction Stop | Out-Null
                         $stats.TasksDisabled++
+                        & $recordUndo ("task|$uFull".ToLowerInvariant()) "enabled=1"
                         Write-DiagnosticLog -Level "INFO" -Source "LAUNCHERREAPPLY" -Message "[RE-APPLIED] TASK | BACKGROUND UPDATERS | $uFull (re-enabled on Ubisoft launch)"
                         Add-ChangeJournalLine -Text "BLOCKED | TASK | BACKGROUND UPDATERS | $uFull"
                     } catch {
@@ -21338,7 +22058,8 @@ function Invoke-LauncherReapply {
         [void](Sync-LauncherReapplyTriggersIfDrifted -Targets $targets)
 
         $sw.Stop()
-        Write-DiagnosticLog -Level "INFO" -Source "LAUNCHERREAPPLY" -Message "Completed launcher relaunch re-apply in $($sw.ElapsedMilliseconds)ms (DLLs blocked: $($stats.DllBlocked), Vulkan layers off: $($stats.VkReapplied), tasks off: $($stats.TasksDisabled), already off: $($stats.AlreadyOff), excluded: $($stats.Excluded), errors: $($stats.Errors))." -ForceTrim
+        $reapplyScopeNote = if ($reapplySelectedOnly) { ", scope: SelectedOnly ($($selKeySet.Count) selected), left alone: $($stats.LeftAlone)" } elseif ($reapplyScope -eq "OverlaysOnly") { ", scope: OverlaysOnly" } else { "" }
+        Write-DiagnosticLog -Level "INFO" -Source "LAUNCHERREAPPLY" -Message "Completed launcher relaunch re-apply in $($sw.ElapsedMilliseconds)ms (DLLs blocked: $($stats.DllBlocked), Vulkan layers off: $($stats.VkReapplied), tasks off: $($stats.TasksDisabled), already off: $($stats.AlreadyOff), excluded: $($stats.Excluded)$reapplyScopeNote, errors: $($stats.Errors))." -ForceTrim
         return $(if ($stats.Errors -gt 0) { 2 } else { 0 })
     } catch {
         $sw.Stop()
@@ -21385,11 +22106,17 @@ if ($AutoBlock) {
     $reapplied = 0
     $abStage = "start"
     $abWhat = if ($AfterUpdate) { "after Auto-Run updated to v$AppDisplayVersion, " } else { "" }
-    # After Block Overlay Hooks Only, a run blocks only what that button blocks (see AUTO-RUN SCOPE)
-    $abOverlaysOnly = ((Get-AutoRunScope) -eq "OverlaysOnly")
+    # Follow the saved Auto-Run scope: Everything, OverlaysOnly, or SelectedOnly (see AUTO-RUN SCOPE)
+    $abScope = Get-AutoRunScope
+    $abOverlaysOnly = ($abScope -eq "OverlaysOnly")
+    $abSelectedOnly = ($abScope -eq "SelectedOnly")
+    $abSelectedKeys = if ($abSelectedOnly) { @(Get-AutoRunSelectedKeys) } else { @() }
+    $abSelectedKeySet = if ($abSelectedOnly) { New-AutoRunSelectedKeySet } else { $null }
     $abRtssHooks = $false
     $leftAlone = 0
-    $abScopeText = if ($abOverlaysOnly) { "; overlay hooks only, as the last Block was Block Overlay Hooks Only" } else { "" }
+    $abScopeText = if ($abOverlaysOnly) { "; overlay hooks only, as the last Block was Block Overlay Hooks Only" }
+                   elseif ($abSelectedOnly) { "; selected items only ($($abSelectedKeys.Count) saved item(s))" }
+                   else { "" }
     Write-DiagnosticLog -Level "INFO" -Source "AUTOBLOCK" -Message "Starting scheduled AutoBlock run ($($abWhat)respecting exclusions$abScopeText). User context: $([System.Security.Principal.WindowsIdentity]::GetCurrent().Name)$(if ($Script:UserContext.UseUserHive) { ", working for $(if ($Script:UserContext.Account) { $Script:UserContext.Account } else { $Script:UserContext.Sid })$(if (-not $Script:UserContext.Other) { ' (admin, hidden session)' })" })" -ForceTrim
     try {
         $abStage = "check NVIDIA telemetry block"
@@ -21405,7 +22132,8 @@ if ($AutoBlock) {
         $evPut = Sync-AmdEventsService
         if ($evPut -and $evPut.Failed) { $errCount++ }
         $abStage = "check new games for RTX Dynamic Vibrance"
-        if (Get-BlockDeepDvc) {
+        $abWantsDeepDvc = (Get-BlockDeepDvc) -and (-not $abSelectedOnly -or [bool](@($abSelectedKeys | Where-Object { $_ -like '*\sl.deepdvc.dll' }).Count))
+        if ($abWantsDeepDvc) {
             try { [void](Sync-DeepDvcNewGameFiles -RefreshStore) }
             catch { Write-DiagnosticSkip -Source "NVIDIA" -Context "Check new games for sl.deepdvc.dll" -Target "Games" -ErrorRecord $_ }
         }
@@ -21505,6 +22233,11 @@ if ($AutoBlock) {
                 $leftAlone++
                 continue
             }
+            # In SelectedOnly mode, only items in AutoRunSelectedIds_<SID> are blocked or re-applied; everything else stays untouched.
+            if ($abSelectedOnly -and -not (Test-ItemInAutoRunSelection -Id $t.Id -SelectedKeySet $abSelectedKeySet)) {
+                $leftAlone++
+                continue
+            }
             if ($t.IsExcluded) {
                 $skippedCount++
                 $why = if ($t.KeptWith) { Get-KeptLabel $t } else { "SKIPPED - EXCLUDED" }
@@ -21548,8 +22281,22 @@ if ($AutoBlock) {
             }
         }
         # Secure DNS in the browsers ZeroHook set policies on (logged by Sync-BrowserSecureDns). Not after Block Overlay
-        # Hooks Only, which leaves Windows and browser settings alone, as that button does.
-        if (-not $abOverlaysOnly) { [void](Sync-BrowserSecureDns) }
+        # Hooks Only (which leaves Windows and browser settings alone), and in SelectedOnly only when a browser policy is selected.
+        $abSyncSecureDns = (-not $abOverlaysOnly)
+        if ($abSelectedOnly) {
+            $abSyncSecureDns = $false
+            foreach ($t in $abTargets) {
+                if ($t.Kind -ne "REG" -or -not $t.RawObject -or -not (Test-ItemInAutoRunSelection -Id $t.Id -SelectedKeySet $abSelectedKeySet)) { continue }
+                $polPath = [string]$t.RawObject.Path
+                foreach ($b in $BrowserPolicyRoots) {
+                    if ($polPath.Equals($b.Key, [System.StringComparison]::OrdinalIgnoreCase) -or $polPath.StartsWith("$($b.Key)\", [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $abSyncSecureDns = $true; break
+                    }
+                }
+                if ($abSyncSecureDns) { break }
+            }
+        }
+        if ($abSyncSecureDns) { [void](Sync-BrowserSecureDns) }
         # RGB protector last: the blocks above take about 2 seconds, so Steam's Vulkan layers and the rest are off
         # before the apps get their 20-45 seconds. The apps start their own (now Manual) services, set the lighting,
         # and are closed again with those services, which stay Manual. Any blocked service, scheduled task or startup
@@ -21612,7 +22359,10 @@ if ($AutoBlock) {
         if ($AfterUpdate -and $abExitCode -ne 1) {
             Write-DiagnosticLog -Level "INFO" -Source "AUTOBLOCK" -Message "Applied $newlyBlocked new block(s) from the update to v$AppDisplayVersion." -ForceTrim
         }
-        Write-DiagnosticLog -Level $finalLevel -Source "AUTOBLOCK" -Message "Completed scheduled AutoBlock run in $($abSw.ElapsedMilliseconds)ms (Result: $outcome, Newly blocked: $newlyBlocked, Re-applied: $reapplied, Excluded skipped: $skippedCount$(if ($abOverlaysOnly) { ", Left alone (overlay hooks only): $leftAlone" }), Errors: $errCount, ExitCode: $abExitCode)." -ForceTrim
+        $abLeftNote = if ($abOverlaysOnly) { ", Left alone (overlay hooks only): $leftAlone" }
+                      elseif ($abSelectedOnly) { ", Left alone (selected items only): $leftAlone" }
+                      else { "" }
+        Write-DiagnosticLog -Level $finalLevel -Source "AUTOBLOCK" -Message "Completed scheduled AutoBlock run in $($abSw.ElapsedMilliseconds)ms (Result: $outcome, Newly blocked: $newlyBlocked, Re-applied: $reapplied, Excluded skipped: $skippedCount$abLeftNote, Errors: $errCount, ExitCode: $abExitCode)." -ForceTrim
     }
     # Keeps Auto-Run's own copy up to date (see Invoke-AutoRunUpdate). When a new version was installed it runs
     # straight away, so its new blocks apply from this sign-in. Not after an update run, so it never loops.
@@ -22342,7 +23092,7 @@ $ThemeResources
                 <Button x:Name="BtnSystemScan" Content="Share System Scan" Foreground="#A78BFA" Margin="0,0,8,0"
                         ToolTip="Save an anonymized scan of your PC for GS (services, programs, tasks, startup entries, apps, drivers, Vulkan layers and recent crashes), so new bloat and hooks can be added"/>
                 <Button x:Name="BtnDiagnostics" Content="Diagnostics &#x25BE;"
-                        ToolTip="Bug reports, logs, debug mode and profile export/import"/>
+                        ToolTip="Bug reports, logs, debug mode, profile backup, shader cache cleaner and change history"/>
                 <!-- Diagnostics menu: the buttons keep their names, so their handlers and labels work as before -->
                 <Popup x:Name="PopDiagnostics" PlacementTarget="{Binding ElementName=BtnDiagnostics}" Placement="Custom"
                        HorizontalOffset="10" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
@@ -22360,9 +23110,15 @@ $ThemeResources
                             <Border Height="1" Background="#2C2C33" Margin="0,6,0,8"/>
                             <TextBlock Text="PROFILE BACKUP" FontSize="10.5" FontWeight="SemiBold" Foreground="#9CA3AF" Margin="0,0,0,6"/>
                             <Button x:Name="BtnDiagExportProfile" Content="Export Profile..." Margin="0,0,0,6" HorizontalContentAlignment="Left" Padding="12,5"
-                                    ToolTip="Save your ZeroHook options, Windows tweaks, Game launchers, RGB protector and Exclusions List to a JSON file"/>
-                            <Button x:Name="BtnDiagImportProfile" Content="Import Profile..." HorizontalContentAlignment="Left" Padding="12,5"
+                                    ToolTip="Save your ZeroHook options, Windows tweaks, Game launchers, RGB protector, OC / UV tools and Exclusions List to a JSON file"/>
+                            <Button x:Name="BtnDiagImportProfile" Content="Import Profile..." Margin="0,0,0,4" HorizontalContentAlignment="Left" Padding="12,5"
                                     ToolTip="Load a saved ZeroHook profile JSON (skips apps not installed on this PC)"/>
+                            <Border Height="1" Background="#2C2C33" Margin="0,6,0,8"/>
+                            <TextBlock Text="TOOLS" FontSize="10.5" FontWeight="SemiBold" Foreground="#9CA3AF" Margin="0,0,0,6"/>
+                            <Button x:Name="BtnDiagShaderCache" Content="Shader Cache Cleaner..." Foreground="#38BDF8" Margin="0,0,0,6" HorizontalContentAlignment="Left" Padding="12,5"
+                                    ToolTip="Scan and safely clear stale DirectX, NVIDIA, AMD, Intel or Steam shader caches after driver or game updates"/>
+                            <Button x:Name="BtnDiagChangeHistory" Content="Change History..." Foreground="#38BDF8" HorizontalContentAlignment="Left" Padding="12,5"
+                                    ToolTip="Browse everything ZeroHook blocked, restored, updated or cleaned (from zerohook-changes.log)"/>
                         </StackPanel>
                     </Border>
                 </Popup>
@@ -22529,7 +23285,7 @@ $ThemeResources
                                 <Button x:Name="BtnRgbProtector" Content="RGB protector: Off" Height="28" Padding="10,0" Margin="0,0,8,2" FontWeight="SemiBold" Foreground="#C084FC"
                                         ToolTip="Experimental. Keeps your RGB lighting while your RGB apps stay blocked: about a minute after you sign in, Auto-Run starts your RGB apps (MSI Mystic Light, SignalRGB, Corsair iCUE, ASUS Armoury Crate / Aura, OpenRGB, Gigabyte RGB Fusion / Control Center), lets them set your lighting, then closes them again. Click to turn it on, choose apps and test it."/>
                                 <Button x:Name="BtnWindowsTweaks" Content="Windows tweaks: Off" Height="28" Padding="10,0" Margin="0,0,8,2" FontWeight="SemiBold" Foreground="#38BDF8"
-                                        ToolTip="Optional, reversible Windows tweaks (all off by default): Fault Tolerant Heap (FTH) off, Sleep Study diagnostics off, MMCSS CPU reserve (20% -> 10%), Windows Dynamic Lighting off, network adapter (NIC) power-saving off, USB Selective Suspend &amp; USB 3 LPM off (AC, desktops), PCIe ASPM off (AC, desktops), Windows Fast Startup off, File Explorer preloading off (Win11), Win32 Long Paths enabled, Taskbar 'End task' button (Win11 23H2+), and SysMain off (SSDs only, mostly 8-16 GB RAM). Click to view explanations and choose any you want."/>
+                                        ToolTip="Optional, reversible Windows tweaks (all off by default): Fault Tolerant Heap (FTH) off, Sleep Study diagnostics off, MMCSS CPU reserve (20% -> 10%), Windows Dynamic Lighting off, network adapter (NIC) power-saving off, USB Selective Suspend &amp; USB 3 LPM off (AC, desktops), PCIe ASPM off (AC, desktops), Windows Fast Startup off, File Explorer preloading off (Win11), Win32 Long Paths enabled, Taskbar 'End task' button (Win11 23H2+), Startup app delay off (SSDs), Snipping Tool background running off (Win11), Communications audio ducking off, and SysMain off (SSDs only, mostly 8-16 GB RAM). Click to view explanations and choose any you want."/>
                                 <Button x:Name="BtnGameMode" Content="Game Mode list" Height="28" Padding="10,0" Margin="0,0,8,2" FontWeight="SemiBold" Foreground="#38BDF8"
                                         ToolTip="Windows turns Game Mode on only for the games on its own list. This window shows which of your games are on it and adds the ones that aren't, one at a time or all at once, the same way as 'Remember this is a game' in Game Bar. Remove takes a game off again. Game Mode's own switch in Windows Settings isn't changed. Worth it most on a Ryzen 9 with two CCDs (7900X3D, 7950X3D, 9900X, 9950X, 9900X3D, 9950X3D, 9950X3D2, 7945HX3D), where AMD's driver keeps a game on one CCD only in Game Mode. On other CPUs the gain is small. Add games only, not tools or launchers."/>
                                 <Button x:Name="BtnGameLaunchers" Content="Game launchers: Off" Height="28" Padding="10,0" Margin="0,0,8,2" FontWeight="SemiBold" Foreground="#38BDF8"
@@ -22537,7 +23293,7 @@ $ThemeResources
                                 <Button x:Name="BtnControllers" Content="Controllers" Height="28" Padding="10,0" Margin="0,0,8,2" FontWeight="SemiBold" Foreground="#38BDF8"
                                         ToolTip="Check connected game controllers, verify Windows controller services (XboxGipSvc and GameInput, which ZeroHook never touches), toggle Steam overlay / Steam Input support or DualSense software with one click, and troubleshoot USB dock or 2.4 GHz dongle disconnects."/>
                                 <Button x:Name="BtnOcGpuTools" Content="OC / UV &amp; GPU tools" Height="28" Padding="10,0" Margin="0,0,0,2" FontWeight="SemiBold" Foreground="#38BDF8"
-                                        ToolTip="Manage GPU/CPU overclocking, undervolting and monitoring tools: MSI Afterburner Power percent fix and opt-in sign-in auto-close, ASUS GPU Tweak III, EVGA Precision X1 and NV-UV Play opt-in sign-in auto-close, mVolt+ built-in exit with GPU fan controller, Ryzen Master, Intel XTU, FanControl, ThrottleStop and HWiNFO."/>
+                                        ToolTip="Manage GPU/CPU overclocking, undervolting and monitoring tools: MSI Afterburner Power percent fix and opt-in sign-in auto-close, ASUS GPU Tweak III, EVGA Precision X1 and NV-UV Play opt-in sign-in auto-close, mVolt+, Silicon Tuner, Ryzen Master, Intel XTU, FanControl, ThrottleStop and HWiNFO."/>
                             </WrapPanel>
                         </DockPanel>
                     </StackPanel>
@@ -22547,32 +23303,40 @@ $ThemeResources
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <DockPanel Grid.Row="0" Margin="0,0,0,10">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="BtnRunningApps" Content="Running apps (0)" Foreground="#71717A" Margin="0,0,8,0"
-                                            ToolTip="Watched apps currently open (launchers, overlays, RGB, hardware monitors, Adobe helpers) with tips. ZeroHook never closes open apps on its own."/>
+                                            ToolTip="Watched apps currently open (launchers, overlays, RGB, GPU tuning tools, hardware monitors) with tips. ZeroHook never closes open apps on its own."/>
                                     <Button x:Name="BtnOverlayStatus" Content="Overlay status" Foreground="#38BDF8" Margin="0,0,8,0"
                                             ToolTip="See which overlay DLLs were found, blocked or not found for each app, and Xbox Game Bar's state: recording, running in the background and running now"/>
-                                    <Button x:Name="BtnToggleTask" Content="Auto-Run: ?" Margin="0,0,14,0"
+                                    <Button x:Name="BtnToggleTask" Content="Auto-Run: ?"
                                             ToolTip="Turn the ZeroHook_AutoBlock scheduled task on or off (it re-applies your blocks 60 s after each sign-in)"/>
-                                    <TextBlock Text="App filter" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <ComboBox x:Name="CmbAppFilter" Width="200"/>
-                                    <Button x:Name="BtnQuickFilter" Content="Reset View" Margin="8,0,0,0" ToolTip="Reset category and app filters back to All, and collapse fully blocked apps again"/>
-                                    <Button x:Name="BtnRefresh" Content="Full Rescan" Margin="8,0,0,0" ToolTip="Re-scan installed store games, DLLs, services, startup entries, and running processes"/>
                                 </StackPanel>
                                 <TextBlock x:Name="TxtLogHeader" Text="ACTIVITY &amp; SCAN LOG - ALL APPS &amp; ITEMS" FontSize="11.5" FontWeight="Bold"
-                                           Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                           Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,12,0" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <DockPanel Grid.Row="1" Margin="0,0,0,10" LastChildFill="False">
+                                <Grid DockPanel.Dock="Left" Width="220" Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBox x:Name="TxtLogSearch" Height="30" Padding="6,0" FontSize="12.5" VerticalContentAlignment="Center"
+                                             ToolTip="Filter items by keyword (e.g. copilot, steam, xbox, nv, widgets)"/>
+                                    <TextBlock x:Name="TxtLogSearchHint" Text="Search items..." FontSize="12" Foreground="#6B7280" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0,6,0"/>
+                                </Grid>
+                                <TextBlock DockPanel.Dock="Left" Text="App filter" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="CmbAppFilter" DockPanel.Dock="Left" Width="200"/>
+                                <Button x:Name="BtnRefresh" DockPanel.Dock="Right" Content="Full Rescan" Margin="8,0,0,0" ToolTip="Re-scan installed store games, DLLs, services, startup entries, and running processes"/>
+                                <Button x:Name="BtnQuickFilter" DockPanel.Dock="Right" Content="Reset View" ToolTip="Reset search, category and app filters back to All, and collapse fully blocked apps again"/>
                             </DockPanel>
                             <!-- Shown while a scan or a Block/Restore action runs -->
-                            <DockPanel x:Name="PnlProgress" Grid.Row="1" Margin="2,0,2,10" Visibility="Collapsed">
+                            <DockPanel x:Name="PnlProgress" Grid.Row="2" Margin="2,0,2,10" Visibility="Collapsed">
                                 <TextBlock x:Name="TxtProgress" DockPanel.Dock="Left" Width="300" FontSize="12" Foreground="#D4D4D8"
                                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
                                 <ProgressBar x:Name="PrgAction" Height="6" VerticalAlignment="Center" Minimum="0" Maximum="1"
                                              Background="#26262C" Foreground="#38BDF8" BorderThickness="0"/>
                             </DockPanel>
-                            <RichTextBox x:Name="LogBox" Grid.Row="2" Background="#101013" Foreground="#D4D4D8" BorderThickness="0"
+                            <RichTextBox x:Name="LogBox" Grid.Row="3" Background="#101013" Foreground="#D4D4D8" BorderThickness="0"
                                          FontFamily="Consolas" FontSize="12.5" IsReadOnly="True"
                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="8">
                                 <RichTextBox.Resources>
@@ -22884,13 +23648,18 @@ $ThemeResources
                                     </StackPanel>
                                     <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                         <TextBlock x:Name="TxtHcSummary" Text="Open PC Diagnostics to run check..." FontSize="13" FontWeight="SemiBold" Foreground="#E4E4E7"/>
-                                        <TextBlock Text="Checks RAM speed (XMP/EXPO), monitor Hz, ReBAR, HAGS, Windowed/VRR, Power Plan, Game Mode, Core isolation, FTH, WerSvc, Page file and Drive health."
+                                        <TextBlock Text="Checks RAM speed (XMP/EXPO), monitor Hz, ReBAR, HAGS, GPU &amp; NVMe PCIe links, Windowed/VRR, Game Mode, Power Plan, Core isolation, FTH, WerSvc, Page file and Drive health."
                                                    FontSize="11.5" Foreground="{StaticResource Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                                <UniformGrid x:Name="HcPanel" Columns="2" VerticalAlignment="Top"/>
+                                <Grid x:Name="HcPanel" VerticalAlignment="Top">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                </Grid>
                             </ScrollViewer>
                         </Grid>
 
@@ -22915,6 +23684,16 @@ $ThemeResources
                                         </StackPanel>
                                         <TextBlock x:Name="TxtDpcStatus" Text="Ready. Leave your PC idle (hands off mouse/keyboard) for a clean baseline."
                                                    FontSize="12" Foreground="#38BDF8" VerticalAlignment="Center" Margin="14,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <DockPanel LastChildFill="True" Margin="0,8,0,0">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                            <Button x:Name="BtnDpcSaveBaseline" Content="Save as baseline" Height="26" Padding="10,2" FontSize="11.5" IsEnabled="False"
+                                                    ToolTip="Save this run as your baseline so future runs show a side-by-side comparison (for example before and after a GPU driver update)"/>
+                                            <Button x:Name="BtnDpcClearBaseline" Content="Clear baseline" Height="26" Padding="10,2" FontSize="11.5" Margin="8,0,0,0" IsEnabled="False"
+                                                    ToolTip="Remove the saved DPC baseline"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="TxtDpcBaselineInfo" Text="Baseline: none saved (run a check, then click 'Save as baseline' before changing drivers)"
+                                                   FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                     </DockPanel>
                                     <ProgressBar x:Name="PrgDpc" Height="6" Margin="0,8,0,0" Minimum="0" Maximum="100" Value="0" Background="#26262C" Foreground="#38BDF8" BorderThickness="0" Visibility="Collapsed"/>
                                 </StackPanel>
@@ -23057,6 +23836,8 @@ $BtnDiagnostics       = $Window.FindName("BtnDiagnostics")
 $PopDiagnostics       = $Window.FindName("PopDiagnostics")
 $BtnDiagExportProfile = $Window.FindName("BtnDiagExportProfile")
 $BtnDiagImportProfile = $Window.FindName("BtnDiagImportProfile")
+$BtnDiagShaderCache   = $Window.FindName("BtnDiagShaderCache")
+$BtnDiagChangeHistory = $Window.FindName("BtnDiagChangeHistory")
 $BtnSaveBugReport     = $Window.FindName("BtnSaveBugReport")
 $BtnOpenLogs          = $Window.FindName("BtnOpenLogs")
 $BtnSystemScan        = $Window.FindName("BtnSystemScan")
@@ -23130,6 +23911,8 @@ $ChkBlockWindows      = $Window.FindName("ChkBlockWindows")
 $BtnToggleTask        = $Window.FindName("BtnToggleTask")
 $BtnQuickFilter       = $Window.FindName("BtnQuickFilter")
 $TxtLogHeader         = $Window.FindName("TxtLogHeader")
+$TxtLogSearch         = $Window.FindName("TxtLogSearch")
+$TxtLogSearchHint     = $Window.FindName("TxtLogSearchHint")
 $CmbAppFilter         = $Window.FindName("CmbAppFilter")
 $LogBox               = $Window.FindName("LogBox")
 
@@ -23206,6 +23989,9 @@ $TxtDpcOutput          = $Window.FindName("TxtDpcOutput")
 $BtnDpcCopy            = $Window.FindName("BtnDpcCopy")
 $BtnDpcSave            = $Window.FindName("BtnDpcSave")
 $BtnDpcClear           = $Window.FindName("BtnDpcClear")
+$BtnDpcSaveBaseline    = $Window.FindName("BtnDpcSaveBaseline")
+$BtnDpcClearBaseline   = $Window.FindName("BtnDpcClearBaseline")
+$TxtDpcBaselineInfo    = $Window.FindName("TxtDpcBaselineInfo")
 $TxtMsiSummary         = $Window.FindName("TxtMsiSummary")
 $MsiPanel              = $Window.FindName("MsiPanel")
 $BtnMsiRefresh         = $Window.FindName("BtnMsiRefresh")
@@ -23230,7 +24016,8 @@ $Script:PcDiagActiveSubTab = "Health"
 $Script:DpcPollTimer      = $null
 $Script:DpcCtx            = @{
     Running = $false; Phase = ""; TraceTool = ""; EtlPath = ""; WprpPath = ""; Seconds = 15
-    CountdownEndUtc = [DateTime]::MinValue; StartUtc = [DateTime]::MinValue; SnapA = $null; ReportText = ""
+    CountdownEndUtc = [DateTime]::MinValue; StartUtc = [DateTime]::MinValue; SnapA = $null
+    BaseReportText = ""; ReportText = ""; LastSnapshot = $null
 }
 
 $Script:DefenderTabLoaded = $false
@@ -23277,6 +24064,7 @@ $AppFilterOptions = @(
     "GPU TWEAK III",
     "EVGA PRECISION X1",
     "NV-UV PLAY",
+    "SILICON TUNER",
     "HARDWARE MONITORS",
     "FPS / OVERLAY HOOKS",
     "NVIDIA",
@@ -23536,8 +24324,13 @@ function Update-AutoRunToggleButton {
         $BtnToggleTask.Content = (Get-ZeroHookUiText 'Auto-Run: ON')
         $BtnToggleTask.Foreground = $BrushGreen
         $BtnToggleTask.BorderBrush = Get-CachedBrush "#15803D"
-        $BtnToggleTask.ToolTip = if ((Get-AutoRunScope) -eq "OverlaysOnly") {
+        $arBtnScope = Get-AutoRunScope
+        $BtnToggleTask.ToolTip = if ($arBtnScope -eq "OverlaysOnly") {
             "The overlay hooks are blocked again 60 s after each sign-in (this Windows account's ZeroHook_AutoBlock scheduled task). Your last Block was Block Overlay Hooks Only, so services, startup apps and tasks are left alone; Block Everything makes it re-apply everything. Click to turn it off."
+        } elseif ($arBtnScope -eq "SelectedOnly") {
+            $arSelCount = @(Get-AutoRunSelectedKeys).Count
+            $arSelWord = if ($arSelCount -eq 1) { "item is" } else { "items are" }
+            "Only your $arSelCount selected $arSelWord re-applied 60 s after each sign-in (this Windows account's ZeroHook_AutoBlock scheduled task). Unselected items are left alone; Block Selected... and Restore Selected... update this list automatically, and Block Everything switches back to everything. Click to turn it off."
         } else {
             "Your blocks are re-applied 60 s after each sign-in (this Windows account's ZeroHook_AutoBlock scheduled task). Click to turn it off."
         }
@@ -24763,6 +25556,7 @@ function Render-HookLogFromState {
         if ($noun -eq "game") { Write-SteamFossilizeEnvHookLog -Snapshot $snap -Target $target -Prefix "  " }
         Add-HookGameModeLine -Target $target
         Add-HookFthLine -Target $target
+        Add-HookProcessHealthLines -Target $target
         if ($snap.PSObject.Properties['Graphics'] -and $snap.Graphics -and $snap.Graphics.Summary) {
             $gPrefix = if ($HookLogBox.Document.Blocks.Count -gt $metaBlocksBefore) { "`n  [GRAPHICS]  " } else { "  [GRAPHICS]  " }
             $gLines = if ($snap.Graphics.PSObject.Properties['DisplayLines'] -and @($snap.Graphics.DisplayLines).Count -gt 0) { @($snap.Graphics.DisplayLines) } else { @($snap.Graphics.Summary) }
@@ -25059,6 +25853,83 @@ function Add-HookFthLine {
         [void]$HookLogBox.Document.Blocks.Add($para)
         Write-DiagnosticLog -Level "INFO" -Source "LIVEHOOK" -Message "Fault Tolerant Heap (FTH) is active on $($Target.Name) (PID $($Target.Id))."
     } catch { Write-DiagnosticSkip -Source "LIVEHOOK" -Context "Check Fault Tolerant Heap for target" -Target "$($Target.Name)" -ErrorRecord $_ }
+}
+
+# Reads Windows AppCompatFlags\Layers for a specific executable path (HKCU + HKLM). Never throws.
+function Get-TargetAppCompatFlags {
+    param([string]$ExePath)
+    if ([string]::IsNullOrWhiteSpace($ExePath)) { return "" }
+    $p = $ExePath.Trim()
+    $found = [System.Collections.Generic.List[string]]::new()
+    foreach ($regPath in @(
+        "$UserRegRoot\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers",
+        "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"
+    )) {
+        try {
+            $val = Get-RegistryValueFast -Path $regPath -Name $p
+            if ($val -and -not [string]::IsNullOrWhiteSpace("$val")) {
+                $scope = if ($regPath.StartsWith("HKLM:", [System.StringComparison]::OrdinalIgnoreCase)) { "HKLM" } else { "HKCU" }
+                [void]$found.Add("$($val.ToString().Trim()) ($scope)")
+            }
+        } catch { }
+    }
+    return ($found -join "; ")
+}
+
+function Format-AppCompatFlagsNote {
+    param([string]$FlagsText)
+    if ([string]::IsNullOrWhiteSpace($FlagsText)) { return "" }
+    $notes = [System.Collections.Generic.List[string]]::new()
+    if ($FlagsText -match '(?i)DISABLEDXMAXIMIZEDWINDOWEDMODE') { [void]$notes.Add("Fullscreen Optimizations disabled (can disable Flip Model / VRR in borderless)") }
+    if ($FlagsText -match '(?i)\bWIN(8|7|VISTA|XP)[A-Z0-9]*\b') { [void]$notes.Add("legacy Windows compatibility shim active (can hurt DX12 / modern schedulers)") }
+    if ($FlagsText -match '(?i)(HIGHDPIAWARE|DPIUNAWARE|GDIDPISCALING)') { [void]$notes.Add("DPI scaling override") }
+    if ($FlagsText -match '(?i)RUNASADMIN') { [void]$notes.Add("forced Run as Administrator") }
+    if ($notes.Count -eq 0) { return "Check Properties > Compatibility on this .exe if unintended." }
+    return ($notes -join "; ") + "."
+}
+
+# Read-only process runtime checks (EcoQoS / Priority, live system timer resolution, AppCompatFlags).
+# Works even on anti-cheat protected processes (uses PROCESS_QUERY_LIMITED_INFORMATION only). Never throws.
+function Add-HookProcessHealthLines {
+    param($Target)
+    if (-not $Target) { return }
+    try {
+        Ensure-ModuleNativeWin32
+        $rt = [ZeroHook.ModuleNative]::GetProcessRuntimeHealth([int]$Target.Id)
+        $isThrottled = ($rt -and $rt.ProcessReadable -and ($rt.EcoQoS -or $rt.PriorityName -in @("Idle", "BelowNormal")))
+        if ($isThrottled) {
+            $reasons = @()
+            if ($rt.EcoQoS) { $reasons += "Efficiency Mode (EcoQoS) is ON" }
+            if ($rt.PriorityName -in @("Idle", "BelowNormal")) { $reasons += "priority is $($rt.PriorityName)" }
+            Add-HookLog -Badge "  [PROCESS THROTTLED] " -Message "$($reasons -join ' and ') on this process - Windows may be capping CPU clocks/cores and hurting FPS or 1% lows. Check Task Manager > Details." -BadgeColor "Yellow" -MsgColor "Yellow" -SkipDiagLog -NoScroll
+            Write-DiagnosticLog -Level "INFO" -Source "LIVEHOOK" -Message "Process throttled on $($Target.Name) (PID $($Target.Id)): $($reasons -join ', ')."
+        }
+        $infoParts = [System.Collections.Generic.List[string]]::new()
+        $timerWarn = $false
+        if ($rt -and $rt.ProcessReadable -and -not $isThrottled) {
+            [void]$infoParts.Add("Priority: $($rt.PriorityName)")
+        }
+        if ($rt -and $rt.TimerReadable) {
+            $tStr = ("{0:0.000} ms" -f $rt.TimerResMs)
+            if ($rt.TimerResMs -ge 15.0) {
+                $timerWarn = $true
+                [void]$infoParts.Add("System timer: $tStr (default coarse tick - game has not requested high-res timer)")
+            } else {
+                [void]$infoParts.Add("System timer: $tStr")
+            }
+        }
+        if ($infoParts.Count -gt 0) {
+            $bCol = if ($timerWarn) { "Yellow" } else { "Cyan" }
+            $mCol = if ($timerWarn) { "Yellow" } else { "Muted" }
+            Add-HookLog -Badge "  [PROCESS] " -Message ($infoParts -join "  |  ") -BadgeColor $bCol -MsgColor $mCol -SkipDiagLog -NoScroll
+        }
+        $compat = Get-TargetAppCompatFlags -ExePath "$($Target.Path)"
+        if ($compat) {
+            $cNote = Format-AppCompatFlagsNote -FlagsText $compat
+            Add-HookLog -Badge "  [COMPAT FLAGS] " -Message "$compat - $cNote" -BadgeColor "Yellow" -MsgColor "Yellow" -SkipDiagLog -NoScroll
+            Write-DiagnosticLog -Level "INFO" -Source "LIVEHOOK" -Message "AppCompatFlags active on $($Target.Name): $compat"
+        }
+    } catch { Write-DiagnosticSkip -Source "LIVEHOOK" -Context "Check process runtime health" -Target "$($Target.Name)" -ErrorRecord $_ }
 }
 
 # The Game Mode check for the target, on every scan: Scan once, Pick game window and each tick of Start watching.
@@ -26080,27 +26951,27 @@ $ThemeResources
         "Nothing is deleted and nothing keeps running in the background. Every change can be undone with one click."
     )
     Add-GuideCard $how "Quick start (recommended)" @(
-        "1. Tick every option in the Block row under the buttons, then click Block Everything. NVIDIA telemetry is fine to tick as long as you don't need to open the NVIDIA app: while it's ticked, the app shows an error; untick it to open the app again. The first time, it asks which overlays and apps you want to keep; each one you keep costs some 1% lows.",
-        "2. Auto-Run turns on with it. About a minute after every sign-in it blocks again whatever an update or Steam turned back on.",
+        "1. Tick every option in the Block row under the buttons, then click Block Everything. NVIDIA telemetry is fine to tick as long as you don't need to open the NVIDIA app: while it's ticked, the app shows an error; untick it to open the app again. The first time, it asks which overlays and apps you want to keep; click FPS cost (or Overlay & app FPS cost at the bottom-left of the main window) to see typical FPS, frame-time and memory cost.",
+        "2. Auto-Run turns on with it. About a minute after every sign-in it blocks again whatever an update turned back on, and when Steam, Epic / EOS, GOG Galaxy, EA app, Ubisoft Connect or Discord is installed, a lightweight companion task also re-applies their overlay and Vulkan layer blocks 20 seconds after they start.",
         "3. Restart Windows, then check that your RGB lighting, mouse and keyboard software and controllers still work.",
         "4. Something stopped working? Restore Selected... brings back just that item; add it to the Exclusions List so it stays. Restore Everything undoes it all.",
         "Using RGB lighting? Turn on RGB protector (in the More row below the Block checkboxes): your RGB app sets the lighting at sign-in and closes again, so it isn't polling your hardware while you play, which helps 1% lows.",
         "Once it's set up, you can close ZeroHook: it doesn't need to run in the background. Auto-Run does its work at sign-in, and with Install updates automatically ticked it also updates ZeroHook and applies new blocks.",
-        "Prefer a lighter touch? Block Overlay Hooks Only blocks just overlays, Vulkan layers and Game Bar recording, and leaves services, startup apps and tasks alone, and so does the Auto-Run it turns on."
+        "Prefer a lighter touch? Block Overlay Hooks Only blocks just overlays, Vulkan layers and Game Bar recording, and leaves services, startup apps and tasks alone, and so does the Auto-Run it turns on. Or use Block Selected... to pick individual items yourself - turning Auto-Run on afterwards lets you choose 'Keep only my N blocked items' so unselected items stay untouched."
     )
     Add-GuideTerms $how "The main window" @(
         "Total line:", "everything ZeroHook blocks on this PC as one number, split into hooks, Vulkan layers, services, startup apps and tasks, and Windows and browser settings. Kept items and unticked options aren't counted.",
         "Status cards:", "Auto-Run, overlay hooks, Vulkan layers, services, startup apps and tasks, and Windows and browser settings. Click a card to filter the log to its items (the Auto-Run card shows the task's details). Reapply on the Vulkan card turns Steam's layers off again right away.",
         "Block Everything:", "blocks every listed item that isn't on your Exclusions List, plus what the ticked options cover.",
-        "Block Selected...:", "blocks only the items you tick, out of the ones that are still active, with the same quick selects. Items on your Exclusions List and the items of options you haven't ticked aren't listed. It doesn't turn Auto-Run on; if Auto-Run is on, it re-applies your last Block Everything or Block Overlay Hooks Only at the next sign-in anyway.",
+        "Block Selected...:", "blocks only the items you tick, out of the ones that are still active, with the same quick selects. Items on your Exclusions List and the items of options you haven't ticked aren't listed. It doesn't turn Auto-Run on by itself; clicking Auto-Run: OFF afterwards lets you choose 'Keep only my N blocked items' so Auto-Run only re-applies your blocked items (and later Block Selected... / Restore Selected... actions update that list automatically).",
         "Exclusions List...:", "items ZeroHook never blocks. What you already excluded is listed first, under ALREADY EXCLUDED. Keeping an app's startup entry also keeps its services, so the app doesn't ask for admin rights at every start, and keeping RivaTuner's (RTSS) hook DLLs keeps its start with Windows. Quick selects tick whole groups, such as RGB & peripherals, controllers or recording & streaming, and show how many items each covers.",
-        "Restore Selected...:", "puts back only the items you tick, the way they were before ZeroHook, with the same quick selects. Auto-Run blocks them again unless they're on the Exclusions List.",
+        "Restore Selected...:", "puts back only the items you tick, the way they were before ZeroHook, with the same quick selects. If Auto-Run is in selected-items-only mode, restored items are removed from Auto-Run's list automatically; otherwise add them to the Exclusions List or Auto-Run will block them again at the next sign-in.",
         "Restore Everything:", "puts everything ZeroHook blocked back the way it was before and turns Auto-Run off. What was already off before ZeroHook stays off, unless you tick the box in its window.",
-        "Block row:", "the options. Each one applies as soon as you tick or untick it; the Options tab explains them. RGB protector, Windows tweaks, Game Mode list, Game launchers and Controllers sit in the More row right underneath and open their own windows.",
-        "Activity log:", "what ZeroHook found and its state, grouped by app. Click [+] to open a group. App filter shows one app, Reset View shows everything again, and Full Rescan scans everything, your games included.",
-        "Running apps:", "next to Overlay status above the activity log. Lists watched apps that are open right now (launchers, overlays, RGB, hardware monitors, Adobe helpers) with tips; ZeroHook never closes open apps on its own. Turns yellow only when an active warning needs attention (such as Afterburner GPU Power percent polling, two hardware monitors running together, or RTSS running while its hooks are blocked).",
+        "Block row:", "the options. Each one applies as soon as you tick or untick it; the Options tab explains them. RGB protector, Windows tweaks, Game Mode list, Game launchers, Controllers and OC / UV & GPU tools sit in the More row right underneath and open their own windows.",
+        "Activity log:", "what ZeroHook found and its state, grouped by app. Click [+] to open a group. Use Search items... to filter by keyword across all items (matching groups expand automatically), App filter to show one app, Reset View to clear search and filters, and Full Rescan to scan everything, your games included.",
+        "Running apps:", "next to Overlay status above the activity log. Lists watched apps that are open right now (launchers, overlays, RGB, GPU tuning tools, hardware monitors) with tips and inline [Disable Power percent] / [Auto-close at sign-in] toggles for supported GPU tools; ZeroHook never closes open apps here on its own. Turns yellow only when an active warning needs attention (such as Afterburner GPU Power percent polling, two hardware monitors running together, or RTSS running while its hooks are blocked).",
         "Overlay status:", "per app, which overlay DLLs were found, blocked or not found, and Xbox Game Bar: its recording, whether it may run in the background, and whether it runs now.",
-        "Auto-Run:", "turns the sign-in task on or off. It runs once, about a minute after you sign in, and then exits. It re-applies the Block you used last: everything after Block Everything, only the overlay hooks after Block Overlay Hooks Only. Each Windows account that uses ZeroHook has its own."
+        "Auto-Run:", "turns the sign-in task (ZeroHook_AutoBlock) on or off. It runs once, about a minute after you sign in, and then exits. It follows your chosen scope: everything under your ticked options after Block Everything, only the overlay hooks after Block Overlay Hooks Only, or selected items only if you turned Auto-Run on after Block Selected... and chose to keep only your blocked items. When Steam, Epic / EOS, GOG Galaxy, EA app, Ubisoft Connect or Discord is installed, it also registers a lightweight companion task (ZeroHook_LauncherReapply) that re-applies their overlay and Vulkan layer blocks 20 seconds after they start (respecting your Exclusions List and selected-items scope). Clicking Auto-Run: ON asks to confirm first and lists what stops (launcher relaunch task, RGB protector, OC / UV auto-close, or sign-in updates if enabled) while keeping your current blocks and any selected-items list saved. Each Windows account that uses ZeroHook has its own."
     )
     Add-GuideTerms $how "What blocking changes" @(
         "Overlay DLLs:", "a Deny (Read and Execute) permission for Everyone, so no program can load the file. The file itself isn't changed.",
@@ -26134,7 +27005,7 @@ $ThemeResources
         "Keep in mind:", "takes effect after restarting Steam. Steam's Store and Library may scroll slightly less smoothly on software rendering; untick this if you prefer GPU-accelerated Steam menus."
     ) -Pill (New-GuideStatePill (Get-OptionalCategoryEnabled "STEAMWEBHELPER"))
     Add-GuideTerms $opt "AI services (on by default)" @(
-        "Turns off:", "the background services of the Claude and ChatGPT desktop apps and Windows AI Components Host (set to Manual), the Claude, ChatGPT (Codex), Gemini and Microsoft Copilot apps starting with Windows, Office Actions Server, and Windows 11's documented policies for Recall, Click To Do, the Settings AI agent (Copilot+ PCs), Paint AI (Cocreator, Image Creator, Generative Fill) and Notepad AI.",
+        "Turns off:", "the background services of the Claude and ChatGPT desktop apps and Windows AI Components Host (set to Manual), the Claude, ChatGPT (Codex), Gemini and Microsoft Copilot apps starting with Windows, Office Actions Server, and Windows 11's documented policies for Recall, Click To Do, the Settings AI agent (Copilot+ PCs), Paint AI (Cocreator, Image Creator, Generative Fill), Notepad AI and Windows Copilot (23H2 policy).",
         "Why:", "since Windows 11 25H2, Windows AI Components Host starts with Windows and can keep gigabytes of AI models in memory for Recall, Click to Do and AI search in Settings. Windows still starts it when a feature needs it.",
         "Keep in mind:", "chat and Office keep working. If the Claude or ChatGPT app's local agent workspace or sandbox stops working, untick this."
     ) -Pill (New-GuideStatePill (Get-OptionalCategoryEnabled "AI"))
@@ -26144,7 +27015,7 @@ $ThemeResources
         "Good to know:", "Windows turns its tips task (SoftLandingCreativeManagementTask) back on at every sign-in. ZeroHook and Auto-Run turn it off again, and the log shows it in grey as WINDOWS TURNS THIS BACK ON. Nothing else changes."
     ) -Pill (New-GuideStatePill (Get-OptionalCategoryEnabled "TELEMETRY"))
     Add-GuideTerms $opt "Windows extras (on by default)" @(
-        "Turns off:", "the Windows telemetry service (DiagTrack), the Compatibility Appraiser and disk data tasks, the Widgets board, lock-screen widgets and news feed (plus keeping Widgets board and service from running in the background), Phone Link and Cross-Device Resume in the background, Microsoft Teams, Microsoft 365 Companions, Microsoft 365 Copilot (Office Hub), Power Automate and the Microsoft Start feed app starting with Windows, Bing web results, cloud search and search highlights in Windows Search, and the Microsoft Edge WebView2 processes Windows Search keeps in memory (Windows 11, often 100 MB or more). Downloaded Maps Manager is set to Manual.",
+        "Turns off:", "the Windows telemetry service (DiagTrack) and its DiagTrack ETW boot loggers (AutoLogger-Diagtrack-Listener, Diagtrack-Listener), the Compatibility Appraiser (including Windows 11 26H2's MareBackup task) and disk data tasks, the Widgets board, lock-screen widgets and news feed (plus keeping Widgets board and service from running in the background), Phone Link and Cross-Device Resume in the background, Microsoft Teams, Microsoft 365 Companions, Microsoft 365 Copilot (Office Hub), Power Automate and the Microsoft Start feed app starting with Windows, Bing web results, cloud search and search highlights in Windows Search, and the Microsoft Edge WebView2 processes Windows Search keeps in memory (Windows 11, often 100 MB or more). Downloaded Maps Manager is set to Manual.",
         "Takes effect:", "Widgets, Phone Link and search changes after you sign out, the WebView2 processes after a restart. Searching your apps, files and settings from Start keeps working.",
         "Keep in mind:", "these change how Windows itself works. Without web results, File Explorer's search box also stops listing your recent searches. If Microsoft Store results start showing in Windows Search on some Windows 11 builds, restore Windows Search's WebView2 background processes (Windows 11) via Restore Selected..., add it to the Exclusions List and restart. On Windows 11 24H2/25H2+ Pro/Enterprise, if direct writes to the Widgets policy are locked, ZeroHook uses Windows' local Group Policy as a fallback; if your Windows edition still locks it, turn Widgets off in Settings > Personalisation > Taskbar, and it then shows OFF IN WINDOWS SETTINGS."
     ) -Pill (New-GuideStatePill (Get-OptionalCategoryEnabled "WINDOWS"))
@@ -26162,7 +27033,7 @@ $ThemeResources
         "Keep in mind:", "this is about data sharing, not speed: games don't run faster with it. Unticking gives back your own choices; Windows Settings and Edge show the policy items as managed by your organization. Windows Insiders should leave this off."
     ) -Pill (New-GuideStatePill (Get-OptionalCategoryEnabled "PRIVACY"))
     Add-GuideTerms $opt "Game Bar background (off by default)" @(
-        "Turns off:", "Xbox Game Bar running in the background when you're not using it. Without this it can start on its own and stay in memory.",
+        "Turns off:", "Xbox Game Bar and Windows 11's Edge Game Assist in-game widget running in the background when you're not using them. Without this they can start on their own and stay in memory.",
         "You keep:", "Game Bar itself: Win+G still opens it. Its recording and the controller's Xbox button are already off with Block Everything.",
         "Keep in mind:", "this saves memory, not frames. Pinned widgets, party chat and Xbox notifications stop while Game Bar is closed. It takes effect after you sign out or restart, and Windows Settings shows Game Bar's background setting as managed by your organization. Overlay status, and the log when you click the overlay hooks card, show whether it's blocked."
     ) -Pill (New-GuideStatePill (Get-OptionalCategoryEnabled "GAMEBARBG"))
@@ -26209,7 +27080,7 @@ $ThemeResources
         "Keep in mind:", "Office and Outlook desktop push notifications (such as live shared-document comments or alerts) may stop until you untick this."
     ) -Pill (New-GuideStatePill (Get-OptionalCategoryEnabled "OFFICEPUSH"))
     Add-GuideTerms $opt "Game launchers (none by default)" @(
-        "Turns off:", "the launchers you tick starting with Windows: $(@($GameLauncherProfiles.Values | ForEach-Object { $_.Name }) -join ', '). Click the Game launchers button at the right of the options.",
+        "Turns off:", "the launchers you tick starting with Windows: $(@($GameLauncherProfiles.Values | ForEach-Object { $_.Name }) -join ', '). Click Game launchers in the More row below the options.",
         "In the window:", "each launcher shows whether it starts with Windows now, and if it doesn't, why: it has no startup entry, its entry is empty, or its entry is switched off. Save also switches off a ticked launcher that started with Windows again, and so do Block Everything and Auto-Run.",
         "Keep in mind:", "games still open their launcher when you start them, and you can open any launcher yourself. With Auto-Run on, Steam, Epic, GOG Galaxy, EA app, Ubisoft Connect and Discord overlay and Vulkan layer blocks are still re-applied 20 seconds after they start."
     ) -Pill (New-GuideStatePill (@(Get-BlockedGameLaunchers).Count -gt 0))
@@ -26220,11 +27091,11 @@ $ThemeResources
         "USB docks & 2.4 GHz dongles:", "if a wireless or docked controller drops out, reconnecting the dock/dongle or enabling USB power-saving off in More -> Windows tweaks (desktops) often fixes it."
     )
     Add-GuideTerms $opt "Windows tweaks (none by default)" @(
-        "What it holds:", "twelve optional, 100% reversible Windows tweaks in the Windows tweaks button below the Block row: Fault Tolerant Heap (FTH) off (x64), Sleep Study and Power Efficiency Diagnostics off, MMCSS background CPU reserve (20% -> 10%), Windows 11 Dynamic Lighting off, PCI network adapter (NIC) power-saving off, USB power-saving off (Selective Suspend & USB 3 LPM, AC power, desktops only), PCIe Link State Power Management (ASPM) off (AC power, desktops only), Windows Fast Startup off (keeps Hibernate), File Explorer background preloading off (Windows 11), Win32 Long Paths enabled (remove 260-character limit), Taskbar 'End task' button (Windows 11 23H2+), and SysMain (SuperFetch) service off (SSDs only; mostly 8-16 GB RAM).",
+        "What it holds:", "fifteen optional, 100% reversible Windows tweaks in the Windows tweaks button below the Block row: Fault Tolerant Heap (FTH) off (x64), Sleep Study and Power Efficiency Diagnostics off, MMCSS background CPU reserve (20% -> 10%), Windows 11 Dynamic Lighting off, PCI network adapter (NIC) power-saving off, USB power-saving off (Selective Suspend & USB 3 LPM, AC power, desktops only), PCIe Link State Power Management (ASPM) off (AC power, desktops only), Windows Fast Startup off (keeps Hibernate), File Explorer background preloading off (Windows 11), Win32 Long Paths enabled (remove 260-character limit), Taskbar 'End task' button (Windows 11 23H2+), Startup app delay off (Explorer Serialize, best on SSDs), Snipping Tool background running off (Windows 11; blocks background tasks and pre-launch like Settings > Never while keeping Win+Shift+S working), Communications audio ducking off (stop Windows lowering game volume by 80% on voice chat), and SysMain (SuperFetch) service off (SSDs only; mostly 8-16 GB RAM).",
         "How Restore works:", "every item's original value (including each PCI network adapter's individual power-saving properties and your active power plan's AC indexes) is recorded before changing, so unticking or Restore Everything puts everything back cleanly without resetting Windows networking or power plans."
     ) -Pill (New-GuideStatePill (@(Get-EnabledWindowsTweaks).Count -gt 0))
     Add-GuideTerms $opt "Game Mode list (nothing added by default)" @(
-        "What it does:", "Windows turns Game Mode on only for the games on its own list. The window shows which of your detected games are on it, and Add puts a game Windows doesn't recognise on the list, the same way as 'Remember this is a game' in Game Bar. Click the Game Mode list button at the right of the options.",
+        "What it does:", "Windows turns Game Mode on only for the games on its own list. The window shows which of your detected games are on it, and Add puts a game Windows doesn't recognise on the list, the same way as 'Remember this is a game' in Game Bar. Click Game Mode list in the More row below the options.",
         "In the window:", "NOT ON THE LIST means you haven't played the game yet, or Windows doesn't recognise it. LAUNCHER LISTED next to it means only a program that starts the game is on the list, such as an Unreal Engine game's starter, and Windows turns Game Mode on per program. Add takes the game's program that is running now, otherwise its most likely one (a launcher only when the game's folder has nothing else), and shows it before anything is added. Add all does the same for every game that isn't listed, and shows all the programs first. Add a program (.exe)... is for any other game. Remove takes a game off the list again, Remove all added every game ZeroHook added. NOT INSTALLED marks a program that is still on Windows' list but no longer on your PC, because Windows keeps a game on its list after it is uninstalled; Remove not installed takes all of those off.",
         "When it helps:", "worth it most on a Ryzen 9 with two CCDs (7900X3D, 7950X3D, 9900X, 9950X, 9900X3D, 9950X3D, 9950X3D2, 7945HX3D): AMD's driver keeps a game on one CCD only while Game Mode is on for it, so add all your games. On other CPUs the gain is small: steadier 1% lows when Discord or a browser runs beside the game, and no driver installs or restart prompts mid-game. A few CPU-heavy games lose a little with it, so remove one that feels slower. Add games only, not tools or launchers: Game Mode follows the window in front.",
         "Keep in mind:", "a game Windows knows gets on the list by itself the first time you play it, so adding matters for the games it doesn't recognise. Adding the others too gives them Game Mode the same way: ZeroHook's entry is then used in place of Windows' own until you remove it. Game Mode's own switch in Windows Settings isn't changed, and Restore Everything takes the games ZeroHook added off the list again."
@@ -26234,8 +27105,14 @@ $ThemeResources
         "Works with:", "$(@($RgbProtectorProfiles.Values | ForEach-Object { if ($_.Tested) { "$($_.Name) (tested)" } else { $_.Name } }) -join ', ').",
         "MSI Mystic Light:", $RgbMsiNote,
         "Keep in mind:", "lighting your devices can hold on their own stays, usually static colours, and that is also how it looks until RGB protector starts your apps after sign-in. Animated effects, and devices that need their app running, go back to their default. NZXT CAM also runs fans and pumps, so it is only blocked if you tick Block NZXT CAM in this window.",
-        "Set it up:", "click its button at the right of the options, choose apps, set how long each one gets, and use Test now. An RGB app that is on your Exclusions List shows [Move to RGB protector] to take it off the list, block it and tick it there in one step."
+        "Set it up:", "click RGB protector in the More row below the options, choose apps, set how long each one gets, and use Test now. An RGB app that is on your Exclusions List shows [Move to RGB protector] to take it off the list, block it and tick it there in one step."
     ) -Pill (New-GuideStatePill (Get-RgbProtectorEnabled))
+    $anyOcGuideOn = [bool]((Get-CloseAfterburnerAtStartup) -or (Get-CloseGpuTweakAtStartup) -or (Get-ClosePrecisionX1AtStartup) -or (Get-CloseNvUvPlayAtStartup))
+    Add-GuideTerms $opt "OC / UV & GPU tools (More row, off by default)" @(
+        "What it does:", "dedicated window for GPU/CPU overclocking, undervolting and monitoring tools. Offers opt-in passive sign-in auto-close during Auto-Run (~60 s after sign-in, configurable min wait) for MSI Afterburner, ASUS GPU Tweak III, EVGA Precision X1 and NV-UV Play so a static overclock or undervolt stays applied with zero background polling.",
+        "MSI Afterburner:", "shows live GPU Power percent polling status and a 1-click Disable / Restore GPU Power percent polling button (reduces microstutter from 10+ ms GPU driver stalls), plus warns if a software fan curve (SwAutoFanControl=1) is enabled.",
+        "Safety & other tools:", "never modifies startup entries and never closes manual launches or during Block Everything. Warns about ASUS GPU Tweak III Power Detector+ per-pin alerts / custom fan curves (and turning OSD off if kept open) and NV-UV Play UV Pilot / DCC / Stabilizer features. Also shows live status and tips for mVolt+, Silicon Tuner, AMD Ryzen Master, Intel XTU, FanControl, Argus Monitor, ThrottleStop and HWiNFO / HWMonitor / GPU-Z / AIDA64, and warns when 2+ hardware monitors run together."
+    ) -Pill (New-GuideStatePill $anyOcGuideOn)
     Add-GuideTerms $opt "Updates (bottom of the window)" @(
         "Check for updates on start (on by default):", "asks GitHub whether a newer ZeroHook exists. Nothing about you or your PC is sent.",
         "Install updates automatically (off by default):", "installs a newer version and restarts ZeroHook without asking. Auto-Run then also keeps its own copy up to date at sign-in, checked at most every $AutoRunUpdateHours hours.",
@@ -26250,7 +27127,7 @@ $ThemeResources
 
     # --- Tabs & tools ---
     $tools = $InfoWin.FindName("ToolsPanel")
-    Add-GuideIntro $tools "The other three tabs of the main window, and the tools at the top of it."
+    Add-GuideIntro $tools "The other four tabs of the main window, and the tools at the top of it."
     Add-GuideCard $tools "Live DLL Hooks: see what is loaded in a game" @(
         "1. Choose a running game or program, or click Pick game window (3s) and switch to the game. Tick Auto-attach to games to start watching by itself whenever a game opens. 32-bit and 64-bit both work.",
         "2. Scan once checks one time. Start watching keeps checking while you play and lists DLLs that load or unload under WHILE WATCHING, with the time, even ones that load and unload quickly.",
@@ -26265,6 +27142,7 @@ $ThemeResources
         "Bonjour network name lookup (Apple) and Network add-ons (loaded by Windows) are add-ons that a program you installed registered with Windows' network stack, so Windows loads them into every program that uses the network. Bonjour's only answers .local names, and Block: Bonjour keeps it out. ZeroHook never blocks the other network add-ons: a program can lose its network when one can't load, so remove one by uninstalling its program.",
         "Steam Fossilize is only reported for games that use Vulkan, with which of Steam's recording modes the game has.",
         "The GAME MODE card and the [GAME MODE] line say whether the program is on Windows' game list, with [Add] if it isn't. Whether Game Mode really turns on can be seen only while Start watching runs and you are in the game, because Windows turns it on only while the game is the window in front: the card then says ON with the time it was last seen, or NOT ON after the game was in front for 10 seconds without it.",
+        "If Windows has Fault Tolerant Heap (FTH) active on the scanned game after past crashes, an [FTH ACTIVE] warning appears right under [GAME MODE] with a one-click [Clear FTH] link. ZeroHook also runs read-only process health checks (even on anti-cheat games): warns if Windows Efficiency Mode (EcoQoS) or low priority throttles the process ([PROCESS THROTTLED]), shows live system timer resolution and priority ([PROCESS]), and flags stale AppCompatFlags\\Layers compatibility overrides on the .exe ([COMPAT FLAGS]).",
         "Games with anti-cheat (Easy Anti-Cheat, BattlEye, Vanguard ...) usually hide their DLL list. ZeroHook says so, and the blocks from the first tab still apply.",
         "Paths inside the game's folder are shown as <game>\...; Save Report has the full paths."
     )
@@ -26280,17 +27158,18 @@ $ThemeResources
     )
     Add-GuideCard $tools "PC Diagnostics (read-only checks)" @(
         "Read-only hardware and Windows checks in one tab; ZeroHook changes nothing here.",
-        "PC Health Check: checks 12 common gaming PC settings at a glance - RAM speed (XMP/EXPO) and channel layout, each monitor's refresh rate against its max Hz, Resizable BAR (ReBAR / SAM), Hardware Accelerated GPU Scheduling (HAGS), Windowed games optimizations and VRR, active Power Plan plus USB Selective Suspend and PCIe ASPM, Windows Game Mode, Core isolation (VBS / Memory integrity), Fault Tolerant Heap (FTH), Windows Error Reporting (WerSvc), Windows page file, and Drive health (SMART).",
-        "DPC & Latency Check: measures active system timer resolution, timer wake-up jitter, per-CPU interrupt/DPC load and per-driver DPC/ISR times for 15, 30, 60 or 120 seconds (after a 3-second hands-off countdown) using Windows' built-in kernel tracer (WPR / logman, no third-party driver), comparing drivers against Microsoft's guidelines (100 us DPC, 25 us ISR). Leave your PC idle while the check runs so mouse movement or open apps don't skew the results. Includes Copy, Save (.txt) and Clear buttons.",
-        "MSI Mode & Interrupts: lists PCI GPU, network, storage, USB and audio controllers, showing whether each uses Message-Signaled Interrupts (MSI) or legacy shared line IRQs and its CPU interrupt affinity policy."
+        "PC Health Check: checks 14 common gaming PC settings at a glance (plus an automatic card on dual-CCD Ryzen 9 X3D CPUs) - RAM speed (XMP/EXPO) and channel layout, each monitor's refresh rate against its max and EDID preferred Hz, Resizable BAR (ReBAR / SAM), Hardware Accelerated GPU Scheduling (HAGS), GPU PCIe link width and generation (catches x8/x4 lane drops), NVMe PCIe link width and generation (catches x2/x1 drops and slower M.2 slots), Windowed games optimizations plus live NVIDIA G-SYNC / AMD FreeSync and Windows VRR status, Windows Game Mode, Dual-CCD Ryzen X3D core parking (verifies amd3dvcacheSvc, AMD PPM, Balanced power plan and Game Mode on X3D CPUs), active Power Plan plus desktop AC USB Selective Suspend, USB 3 Link Power Management, PCIe ASPM and Windows Fast Startup, Core isolation (VBS / Memory integrity), Fault Tolerant Heap (FTH), Windows Error Reporting (WerSvc), Windows page file, and Drive health (SMART).",
+        "DPC & Latency Check: measures active system timer resolution, timer wake-up jitter, per-CPU interrupt/DPC load and per-driver DPC/ISR times for 15, 30, 60 or 120 seconds (after a 3-second hands-off countdown) using Windows' built-in kernel tracer (WPR / logman, no third-party driver), comparing drivers against Microsoft's guidelines (100 us DPC, 25 us ISR), recording your GPU and driver version in the header, and appending a built-in Plain-English Summary for drivers spiking >= 250 us (matching the top summary cards). Click Save as baseline before a GPU driver update (saved to dpc-baseline.json) so later runs automatically append a Comparison vs Saved Baseline table (note: compares kernel driver latency, not user-mode in-game FPS regressions). Leave your PC idle while the check runs so mouse movement or open apps don't skew the results. Includes Copy, Save (.txt), Clear and Clear baseline buttons.",
+        "MSI Mode & Interrupts: lists PCI GPU, network, storage, USB and audio controllers, showing whether each uses Message-Signaled Interrupts (MSI) or legacy shared line IRQs and its CPU interrupt affinity policy, with a read-only callout banner flagging MSI/MSI-X-capable devices stuck on legacy Line IRQ or multiple high-bandwidth controllers pinned to the same CPU core."
     )
     Add-GuideCard $tools "Windows Errors" @(
         "Crashes, freezes, graphics driver resets, blue screens, bad shutdowns, hardware errors, low memory, drive errors, CPU slowdowns from power or heat limits, and Windows services that crashed or stopped with an error, recorded by Windows and explained in plain words.",
         "Repeats of the same problem are grouped with how many times it happened, and each crash shows how long the program had been running, so a crash at launch stands out from one after hours of play.",
         "Click a type (crashes, freezes ...) to show only that type, and click it again to show everything. Hide this app stops showing a program you don't care about; NEW marks problems since you last looked.",
-        "When a modded game crashes, ZeroHook reads the ReLimiter, UE4SS and ReShade logs in its folder and shows the warnings and errors from that session and the mods that were loaded.",
-        "Snipping Tool, Microsoft GameInput, Xbox Service and XBoxStat.exe get notes on what they are and what helps. Snipping Tool's card can close the copies it leaves running in the background.",
-        "A blue screen shows what its crash file says: the program Windows was working for and the drivers in the crash, each driver from another company with its maker, since one of them is often the cause. Copy crash file to Desktop puts the file on your Desktop for whoever is helping you, as Windows keeps crash files in a folder only admins can open. A crash file holds part of what was in memory, so only send it to someone you trust.",
+        "When a modded game crashes, ZeroHook reads the ReLimiter, UE4SS and ReShade logs in its folder and shows the warnings and errors from that session, the mods that were loaded, and any crash dump UE4SS saved.",
+        "Snipping Tool, NVIDIA's RTX Dynamic Vibrance plugin (sl.deepdvc.dll), the NVIDIA driver's downloaded DLSS copy (160_E658700.bin), Microsoft GameInput, Xbox Service and XBoxStat.exe get notes on what they are and what helps. Snipping Tool's card can close the copies it leaves running in the background.",
+        "If Windows has Fault Tolerant Heap (FTH) active on any program after repeated crashes, an amber card at the top lists the affected programs with a one-click Clear FTH list button.",
+        "A blue screen shows what its crash file says: the program Windows was working for and the drivers in the crash, each driver from another company with its maker, since one of them is often the cause (and notes when Intel XTU or ThrottleStop runs on the PC, since an unstable undervolt or overclock is a common cause). Copy crash file to Desktop puts the file on your Desktop for whoever is helping you, as Windows keeps crash files in a folder only admins can open. A crash file holds part of what was in memory, so only send it to someone you trust.",
         "ZeroHook only reads these logs; it never clears or changes them."
     )
     Add-GuideCard $tools "Share System Scan" @(
@@ -26302,7 +27181,9 @@ $ThemeResources
         "Save Report:", "writes a bug report file for GS, with user and computer names masked. Besides the log it has your options, your PC's main parts and antivirus, Windows Defender's status and the exclusions added through ZeroHook, the changes ZeroHook made, recent errors grouped by how often they happened, and your last clicks. Attach the file in Discord or email; a pasted report is usually too long for one message.",
         "Open Logs:", "opens the folder with ZeroHook's logs.",
         "Debug Mode:", "detailed logging for $DebugModeHours hours, including the Auto-Run task at the next sign-in, then it switches itself off. Turn it on, reproduce the problem, then click Save Report. The Diagnostics button is yellow while it is on.",
-        "Export Profile... / Import Profile...:", "under PROFILE BACKUP in the Diagnostics menu. Saves or loads your ZeroHook options, Windows tweaks, Game launchers, RGB protector choices and Exclusions List as a portable JSON file (user profile paths are normalized to %USERPROFILE% so it is safe to move to another PC). Importing loads your choices without running Block Everything until you click it.",
+        "Export Profile... / Import Profile...:", "under PROFILE BACKUP in the Diagnostics menu. Saves or loads your ZeroHook options, Windows tweaks, Game launchers, RGB protector and OC / UV & GPU tools auto-close choices, and Exclusions List as a portable JSON file (user profile paths are normalized to %USERPROFILE% so it is safe to move to another PC). Importing loads your choices without running Block Everything until you click it.",
+        "Shader Cache Cleaner...:", "under TOOLS in the Diagnostics menu. On-demand safe cleanup of DirectX, NVIDIA, AMD, Intel and optional (unticked by default) Steam shader caches after driver or game updates; skips locked files and reparse points and never touches game saves or configs.",
+        "Change History...:", "under TOOLS in the Diagnostics menu. Searchable, category-filtered in-app viewer of zerohook-changes.log grouped by date (GUI, Auto-Run and Launcher Reapply sessions).",
         "Your user name:", "on screen, ZeroHook shows %USERNAME% in place of your Windows user name. Click it in the activity log, the Live DLL Hooks log or a list on the Defender Exclusions tab to see the real name and paths, and click again to hide them. It's hidden again every time ZeroHook starts, and the log file, reports and scans always hide it."
     )
     Add-GuideCard $tools "Updates and patch notes" @(
@@ -26389,13 +27270,14 @@ $ThemeResources
         "MSI Mystic Light: LEDKeeper2 sets your saved lighting at sign-in and then keeps running. Block Everything turns it off like the other RGB apps, so keep MSI Mystic Light ticked in RGB protector to have your lighting set at sign-in. None of MSI Center's other services or startup entries need to stay on (or on your Exclusions List) for RGB protector to set your lighting."
     )
     Add-GuideCard $faq "Something I blocked came back" @(
-        "App updates, reinstalls and Steam launches can switch items on again. Auto-Run blocks them again about a minute after each sign-in, or click Block Everything again."
+        "App updates, reinstalls and launcher starts can switch items on again. Auto-Run blocks them again about a minute after each sign-in (and 20 seconds after Steam, Epic / EOS, GOG Galaxy, EA app, Ubisoft Connect or Discord starts, following your chosen Auto-Run scope), or click Block Everything again."
     )
     Add-GuideCard $faq "A blocked service is still running" @(
         "Manual start means it no longer starts with Windows. A service that is already running may keep running until its app closes or Windows restarts, and an app you open can still start it."
     )
-    Add-GuideCard $faq "Is ZeroHook safe with anti-cheat?" @(
-        "Usually, yes. ZeroHook doesn't inject anything into games, and it doesn't edit or delete any file; it stops other programs' DLLs from loading. In rare cases a launcher's integrity check or an anti-cheat reacts to a blocked overlay DLL: restore that app's DLLs with Restore Selected... and add them to the Exclusions List."
+    Add-GuideCard $faq "Is ZeroHook safe with anti-cheat and multiplayer games?" @(
+        "Generally, yes. ZeroHook has no background process or kernel driver, never injects into games, never edits or deletes game or anti-cheat files, and leaves Windows security features that anti-cheats require (Secure Boot, TPM, VBS / Memory integrity) untouched - it only stops third-party overlays and vendor bloatware from loading.",
+        "In rare cases a launcher's integrity check or an anti-cheat can still react to a blocked overlay DLL (or a game may need its launcher's overlay for invites): restore that app's DLLs with Restore Selected... and add them to the Exclusions List."
     )
     Add-GuideCard $faq "Why does my user name show as %USERNAME%?" @(
         "So that screenshots, logs and reports don't give it away. Click %USERNAME% in a log or on the Defender Exclusions tab to show it, and click again to hide it. It's hidden again every time ZeroHook starts.",
@@ -26419,7 +27301,7 @@ $ThemeResources
     )
     Add-GuideCard $faq "My antivirus flagged ZeroHook" @(
         "That's a false positive. ZeroHook is a PowerShell script packed into an exe, and it changes services, startup entries and file permissions, which some antivirus programs treat as suspicious.",
-        "Download ZeroHook only from its GitHub Releases page, where the full source is public. Code signing is being set up to reduce these warnings."
+        "Download ZeroHook only from its GitHub Releases page, where the full source is public. Signing will be added once a certificate is available for the project."
     )
     Add-GuideCard $faq "Does ZeroHook connect to the internet?" @(
         "Only to check GitHub for updates (when it opens, if that option is on, or when you click Check for updates) and to download an update you install. Share System Scan and bug reports are saved on your PC and never uploaded."
@@ -26446,10 +27328,10 @@ $ThemeResources
     Add-GuideCard $tips "MSI Afterburner & hardware monitoring" @(
         "In MSI Afterburner, Settings > Monitoring > Active hardware monitoring graphs: untick the checkmark to the left of Power percent (and Power if you don't need GPU wattage). Simply unticking 'Show in On-Screen Display' does not stop polling - Afterburner still queries every checked graph in the background while open or minimized to the tray.",
         "Why it matters: GPU Power percent polling can stall the GPU driver for 10+ ms on every polling cycle (every 1000 ms by default), causing regular microstutters and lower 1% / 0.1% lows. If you still want to watch wattage, absolute Power (W) is typically much lighter (often under 1-2 ms). You can check your own sensors in Afterburner's Hardware Monitor: right-click the graphs and turn on 'Show profiler panel' to see each sensor's polling time in ms.",
-        "Only using Afterburner, ASUS GPU Tweak III, EVGA Precision X1 or NV-UV Play for a static overclock, undervolt or power limit (no OSD, Power Detector+ alerts, UV Pilot per-game switching, DCC or software fan curve)? Open 'OC / UV & GPU tools' in the More row to let Auto-Run close them automatically ~60 s after sign-in while leaving their startup entries and manual opens untouched (your clocks and undervolt stay active until restart; waking from Sleep can reset clocks on some GPUs). If you keep GPU Tweak III open for Power Detector+ per-pin alerts on supported ASUS GPUs, turn OSD OFF inside GPU Tweak III so GTIII-OSD64.dll stays out of games. If you use mVolt+, turn on 'Apply startup profile, then exit' in mVolt+ > Settings > General (for a custom fan curve, switch Fan Curve Editor > Controller from 'mVolt' to 'GPU' first, or mVolt+ won't allow apply-and-exit). If you leave HWiNFO open while gaming, disable its GPU Power sensors (right-click > Disable Monitoring) or close it before playing."
+        "Only using Afterburner, ASUS GPU Tweak III, EVGA Precision X1 or NV-UV Play for a static overclock, undervolt or power limit (no OSD, Power Detector+ alerts, UV Pilot per-game switching, DCC or software fan curve)? Open 'OC / UV & GPU tools' in the More row to let Auto-Run close them automatically ~60 s after sign-in while leaving their startup entries and manual opens untouched (your clocks and undervolt stay active until restart; waking from Sleep can reset clocks on some GPUs). If you keep GPU Tweak III open for Power Detector+ per-pin alerts on supported ASUS GPUs, turn OSD OFF inside GPU Tweak III so GTIII-OSD64.dll stays out of games. If you use mVolt+, turn on 'Apply startup profile, then exit' in mVolt+ > Settings > General (for a custom fan curve, switch Fan Curve Editor > Controller from 'mVolt' to 'GPU' first, or mVolt+ won't allow apply-and-exit). If you use Silicon Tuner, close it after applying your profile or exporting your curve to MSI Afterburner so live telemetry polling stays off. If you leave HWiNFO open while gaming, disable its GPU Power sensors (right-click > Disable Monitoring) or close it before playing."
     )
     Add-GuideCard $tips "Controllers in Steam games" @(
-        "Steam Input, Steam's controller support, works through the Steam overlay. While ZeroHook blocks the overlay, Xbox controllers keep working, but a PlayStation, Switch or other controller can stop working in games that only support Xbox controllers. If that happens, put the Steam overlay on your Exclusions List.",
+        "Steam Input, Steam's controller support, works through the Steam overlay. While ZeroHook blocks the overlay, Xbox controllers keep working, but a PlayStation, Switch or other controller can stop working in games that only support Xbox controllers. If that happens, click Controllers in the More row to keep just Steam's 2 GameOverlayRenderer DLLs with one click (leaving Vulkan layers blocked), or use Exclusions List... > Steam overlay.",
         "To turn Steam Input off for one game yourself: in your Steam Library, right-click the game > Properties > Controller, and set the override to Disable Steam Input. The game then sees your controller directly."
     )
     # Measured with Test-GameInputFrameTimes.ps1 on Windows 11 with an Xbox 360 controller: XInputGetState on an
@@ -26467,9 +27349,9 @@ $ThemeResources
         "Anti-cheat warning: some competitive anti-cheats require Memory integrity to be on and won't let you play with it off, including FACEIT Anti-Cheat and newer Windows 11 anti-cheat modes (such as Riot Vanguard On-Demand). Leave it on if you play those."
     )
     Add-GuideCard $tips "Files ZeroHook keeps" @(
-        "Logs, a list of every change ZeroHook made (kept for 90 days), bug reports, your settings, your Exclusions List and the undo record, which says how each item was before ZeroHook first blocked it, so Restore can put it back. Nothing here is sent anywhere unless you send it.",
+        "Logs, a list of every change ZeroHook made (kept for 90 days), bug reports, your settings, your Exclusions List, any saved DPC baseline, and the undo record, which says how each item was before ZeroHook first blocked it, so Restore can put it back. Nothing here is sent anywhere unless you send it.",
         "store-games.json remembers your installed games so ZeroHook opens faster; Full Rescan updates it."
-    ) -Detail "%LOCALAPPDATA%\ZeroHook\Logs\zerohook-current.log`n%LOCALAPPDATA%\ZeroHook\Logs\zerohook-autoblock.log`n%LOCALAPPDATA%\ZeroHook\Logs\zerohook-changes.log`n%LOCALAPPDATA%\ZeroHook\Logs\zerohook-report-*.txt`n%LOCALAPPDATA%\ZeroHook\exclusions.json`n%LOCALAPPDATA%\ZeroHook\settings.json`n%LOCALAPPDATA%\ZeroHook\store-games.json`n%ProgramData%\ZeroHook\  (the copy Auto-Run starts)`n%ProgramData%\ZeroHook\undo-record.txt  (how items were before ZeroHook, for Restore)`n%ProgramData%\ZeroHook_StartupBackup\  (startup shortcuts ZeroHook moved)"
+    ) -Detail "%LOCALAPPDATA%\ZeroHook\Logs\zerohook-current.log`n%LOCALAPPDATA%\ZeroHook\Logs\zerohook-autoblock.log`n%LOCALAPPDATA%\ZeroHook\Logs\zerohook-changes.log`n%LOCALAPPDATA%\ZeroHook\Logs\zerohook-report-*.txt`n%LOCALAPPDATA%\ZeroHook\exclusions.json`n%LOCALAPPDATA%\ZeroHook\settings.json`n%LOCALAPPDATA%\ZeroHook\store-games.json`n%LOCALAPPDATA%\ZeroHook\dpc-baseline.json  (saved DPC baseline, if you click Save as baseline)`n%ProgramData%\ZeroHook\  (the copy Auto-Run starts)`n%ProgramData%\ZeroHook\Temp\  (admin-protected scratch folder for traces, scans and updates)`n%ProgramData%\ZeroHook\autorun.lock  (keeps two accounts' Auto-Runs taking turns)`n%ProgramData%\ZeroHook\undo-record.txt  (how items were before ZeroHook, for Restore)`n%ProgramData%\ZeroHook\launcher-audit-undo.txt  (original Process Creation audit state for Restore)`n%ProgramData%\ZeroHook_StartupBackup\  (startup shortcuts ZeroHook moved)"
     Update-SearchPaths
     Add-GuideCard $tips "Folders searched for DLLs" @("Steam libraries are found automatically, and apps in custom folders from their uninstall entries, running launchers and Vulkan manifests. An app installed somewhere else may still be missed.") `
         -Detail (($Script:SearchPaths | ForEach-Object { Hide-Username $_ }) -join "`n")
@@ -30762,10 +31644,10 @@ function Get-KeepCostInfoEntries {
         @{ Tab = "Background"; Label = "Windows extras, AI, telemetry & updaters"
            Badge = "Low avg / Periodic spikes"; BadgeBg = "#132638"; BadgeBorder = "#1E4B6E"; BadgeFg = "#38BDF8"
            Rows = @(
-               @{ K = "Widgets, Search WebView2, Phone Link, AI"; V = "~200-700+ MB RAM + periodic background CPU/disk wake-ups" },
+               @{ K = "Widgets, Search WebView2, Phone Link, AI"; V = "~200-700+ MB RAM, background GPU/VRAM load + periodic CPU/disk wake-ups" },
                @{ K = "Telemetry & background updaters"; V = "Sudden disk/CPU spikes mid-session during scheduled checks" }
            )
-           Why = "Background WebView2 processes, telemetry collectors and browser/app auto-updaters wake up on timers during gameplay, competing for CPU cache and disk I/O."
+           Why = "Background WebView2 apps run their own Chromium GPU processes (holding VRAM and doing GPU work next to your game), while telemetry collectors and browser/app auto-updaters wake up on timers during gameplay, competing for CPU cache and disk I/O."
            Tip = "Tick Windows extras, AI services, Telemetry, Browser AI models and Updaters in the Block row to keep them quiet while you play (Chrome and Edge still update via their About page)." },
         @{ Tab = "Background"; Label = "Hardware monitors"
            Badge = "Low avg / High spikes"; BadgeBg = "#2A2410"; BadgeBorder = "#854D0E"; BadgeFg = "#FBBF24"
@@ -31134,6 +32016,28 @@ namespace ZeroHook
         public string PdoName;
         public double MaxBarMb;
         public bool ResourceFound;
+        public uint CurrentLinkSpeed;
+        public uint CurrentLinkWidth;
+        public uint MaxLinkSpeed;
+        public uint MaxLinkWidth;
+    }
+
+    public sealed class PciIntSupportInfo
+    {
+        public string PnpDeviceId;
+        public uint SupportMask;
+    }
+
+    public sealed class PciNvmeLinkInfo
+    {
+        public string Name;
+        public string ControllerName;
+        public string ServiceName;
+        public string PnpDeviceId;
+        public uint CurrentLinkSpeed;
+        public uint CurrentLinkWidth;
+        public uint MaxLinkSpeed;
+        public uint MaxLinkWidth;
     }
 
     public sealed class GpuVrrInfo
@@ -31539,8 +32443,27 @@ namespace ZeroHook
             public IntPtr Reserved;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct DEVPROPKEY
+        {
+            public Guid fmtid;
+            public uint pid;
+        }
+
+        static readonly Guid GUID_PCI_DEVPROP = new Guid("3ab22e31-8264-4b4e-9af5-a8d2d8e33e62");
+        static readonly Guid GUID_DEVCLASS_SCSIADAPTER = new Guid("4d36e97b-e325-11ce-bfc1-08002be10318");
+
+        [DllImport("cfgmgr32.dll")]
+        static extern int CM_Get_Child(out uint child, uint devInst, uint flags);
+
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+        static extern int CM_Get_DevNode_Registry_PropertyW(uint devInst, uint property, out uint regDataType, byte[] buffer, ref uint length, uint flags);
+
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern IntPtr SetupDiGetClassDevsW(ref Guid ClassGuid, string Enumerator, IntPtr hwndParent, uint Flags);
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr SetupDiGetClassDevsW(IntPtr ClassGuid, string Enumerator, IntPtr hwndParent, uint Flags);
 
         [DllImport("setupapi.dll", SetLastError = true)]
         static extern bool SetupDiEnumDeviceInfo(IntPtr DeviceInfoSet, uint MemberIndex, ref SP_DEVINFO_DATA DeviceInfoData);
@@ -31549,10 +32472,25 @@ namespace ZeroHook
         static extern bool SetupDiGetDeviceRegistryPropertyW(IntPtr DeviceInfoSet, ref SP_DEVINFO_DATA DeviceInfoData, uint Property, out uint PropertyRegDataType, byte[] PropertyBuffer, uint PropertyBufferSize, out uint RequiredSize);
 
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool SetupDiGetDevicePropertyW(IntPtr DeviceInfoSet, ref SP_DEVINFO_DATA DeviceInfoData, ref DEVPROPKEY PropertyKey, out uint PropertyType, byte[] PropertyBuffer, uint PropertyBufferSize, out uint RequiredSize, uint Flags);
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool SetupDiGetDeviceInstanceIdW(IntPtr DeviceInfoSet, ref SP_DEVINFO_DATA DeviceInfoData, System.Text.StringBuilder DeviceInstanceId, uint DeviceInstanceIdSize, out uint RequiredSize);
 
         [DllImport("setupapi.dll", SetLastError = true)]
         static extern bool SetupDiDestroyDeviceInfoList(IntPtr DeviceInfoSet);
+
+        static uint GetPciDevUint32(IntPtr h, ref SP_DEVINFO_DATA d, uint pid)
+        {
+            DEVPROPKEY k = new DEVPROPKEY();
+            k.fmtid = GUID_PCI_DEVPROP;
+            k.pid = pid;
+            uint pType = 0, req = 0;
+            byte[] buf = new byte[16];
+            if (SetupDiGetDevicePropertyW(h, ref d, ref k, out pType, buf, (uint)buf.Length, out req, 0) && req >= 4)
+                return BitConverter.ToUInt32(buf, 0);
+            return 0;
+        }
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
         static extern int RegOpenKeyExW(UIntPtr hKey, string lpSubKey, uint ulOptions, uint samDesired, out IntPtr phkResult);
@@ -31641,6 +32579,10 @@ namespace ZeroHook
                     info.PdoName = pdo;
                     info.MaxBarMb = 0;
                     info.ResourceFound = false;
+                    info.CurrentLinkSpeed = GetPciDevUint32(h, ref d, 9);
+                    info.CurrentLinkWidth = GetPciDevUint32(h, ref d, 10);
+                    info.MaxLinkSpeed = GetPciDevUint32(h, ref d, 11);
+                    info.MaxLinkWidth = GetPciDevUint32(h, ref d, 12);
                     if (hKey != IntPtr.Zero && !string.IsNullOrEmpty(pdo))
                     {
                         byte[] raw = ReadRegRawBytes(hKey, pdo + ".Translated");
@@ -31657,6 +32599,97 @@ namespace ZeroHook
             finally
             {
                 if (hKey != IntPtr.Zero) RegCloseKey(hKey);
+                SetupDiDestroyDeviceInfoList(h);
+            }
+            return list.ToArray();
+        }
+
+        public static PciIntSupportInfo[] GetPciInterruptSupport()
+        {
+            List<PciIntSupportInfo> list = new List<PciIntSupportInfo>();
+            IntPtr h = SetupDiGetClassDevsW(IntPtr.Zero, "PCI", IntPtr.Zero, 6); // DIGCF_PRESENT | DIGCF_ALLCLASSES
+            if (h == IntPtr.Zero || h == new IntPtr(-1)) return list.ToArray();
+            try
+            {
+                SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                d.cbSize = (uint)Marshal.SizeOf(d);
+                for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                {
+                    uint mask = GetPciDevUint32(h, ref d, 14); // DEVPKEY_PciDevice_InterruptSupport
+                    if (mask == 0) continue;
+                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    uint req;
+                    if (SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) && sb.Length > 0)
+                    {
+                        PciIntSupportInfo item = new PciIntSupportInfo();
+                        item.PnpDeviceId = sb.ToString();
+                        item.SupportMask = mask;
+                        list.Add(item);
+                    }
+                }
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(h);
+            }
+            return list.ToArray();
+        }
+
+        public static PciNvmeLinkInfo[] GetPciNvmeLinks()
+        {
+            List<PciNvmeLinkInfo> list = new List<PciNvmeLinkInfo>();
+            Guid g = GUID_DEVCLASS_SCSIADAPTER;
+            IntPtr h = SetupDiGetClassDevsW(ref g, "PCI", IntPtr.Zero, 2); // DIGCF_PRESENT
+            if (h == IntPtr.Zero || h == new IntPtr(-1)) return list.ToArray();
+            try
+            {
+                SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                d.cbSize = (uint)Marshal.SizeOf(d);
+                for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                {
+                    string desc = GetDevStrProp(h, ref d, 0).Trim(); // SPDRP_DEVICEDESC
+                    string svc = GetDevStrProp(h, ref d, 4).Trim();  // SPDRP_SERVICE
+                    bool isNvme = (svc.IndexOf("nvme", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                  (desc.IndexOf("NVM Express", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                  (desc.IndexOf("NVMe", StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (!isNvme) continue;
+
+                    uint curW = GetPciDevUint32(h, ref d, 10);
+                    uint maxW = GetPciDevUint32(h, ref d, 12);
+                    if (curW == 0 || maxW == 0) continue;
+
+                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    uint req;
+                    string pnp = SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) ? sb.ToString() : "";
+
+                    string model = "";
+                    try
+                    {
+                        uint child;
+                        if (CM_Get_Child(out child, d.DevInst, 0) == 0)
+                        {
+                            uint rt, len = 512;
+                            byte[] buf = new byte[512];
+                            if (CM_Get_DevNode_Registry_PropertyW(child, 0x0Du, out rt, buf, ref len, 0) == 0 && len >= 2)
+                                model = System.Text.Encoding.Unicode.GetString(buf, 0, (int)len).TrimEnd('\0').Trim();
+                        }
+                    }
+                    catch { }
+
+                    PciNvmeLinkInfo info = new PciNvmeLinkInfo();
+                    info.Name = !string.IsNullOrEmpty(model) ? model : (!string.IsNullOrEmpty(desc) ? desc : "NVMe SSD");
+                    info.ControllerName = desc;
+                    info.ServiceName = svc;
+                    info.PnpDeviceId = pnp;
+                    info.CurrentLinkSpeed = GetPciDevUint32(h, ref d, 9);
+                    info.CurrentLinkWidth = curW;
+                    info.MaxLinkSpeed = GetPciDevUint32(h, ref d, 11);
+                    info.MaxLinkWidth = maxW;
+                    list.Add(info);
+                }
+            }
+            finally
+            {
                 SetupDiDestroyDeviceInfoList(h);
             }
             return list.ToArray();
@@ -32100,6 +33133,7 @@ function Get-PcHealthCheckData {
     }
 
     # 3. Resizable BAR (ReBAR / SAM) - native SetupAPI + kernel PnP ResourceMap (no WMI)
+    $targetGpus = @()
     try {
         if ($null -ne $Preloaded) {
             if (-not $Preloaded.GpuBarsOk) { throw "PCI BAR probe failed" }
@@ -32170,7 +33204,76 @@ function Get-PcHealthCheckData {
         }
     }
 
-    # 5. Optimizations for Windowed Games, G-SYNC / FreeSync & VRR
+    # 5. GPU PCIe link width & generation (from SetupAPI PCIe properties - catches x8/x4 lane drops)
+    try {
+        $linkGpus = @($targetGpus | Where-Object { $_.PSObject.Properties['MaxLinkWidth'] -and [uint32]$_.MaxLinkWidth -gt 0 -and [uint32]$_.CurrentLinkWidth -gt 0 })
+        if ($linkGpus.Count -gt 0) {
+            $reducedGpus = @()
+            $linkParts = @()
+            $idleDownclocked = $false
+            foreach ($lg in $linkGpus) {
+                $cw = [int]$lg.CurrentLinkWidth; $mw = [int]$lg.MaxLinkWidth
+                $cs = [int]$lg.CurrentLinkSpeed; $ms = [int]$lg.MaxLinkSpeed
+                $genStr = if ($cs -gt 0 -and $ms -gt 0) { "Gen $cs (max Gen $ms)" } elseif ($ms -gt 0) { "max Gen $ms" } else { "" }
+                $lDesc = "$($lg.Name): x$cw (max x$mw)$(if ($genStr) { ", $genStr" })"
+                $linkParts += $lDesc
+                if ($cw -lt $mw) { $reducedGpus += $lg }
+                if ($cs -gt 0 -and $ms -gt 0 -and $cs -lt $ms) { $idleDownclocked = $true }
+            }
+            if ($reducedGpus.Count -gt 0) {
+                $r0 = $reducedGpus[0]
+                & $addCard "GPU PCIe link" "Reduced (x$($r0.CurrentLinkWidth) / x$($r0.MaxLinkWidth))" "Warn" ($linkParts -join "  |  ") "Your GPU is using fewer PCIe lanes than its hardware supports. Check that it is in the top primary PCIe slot, fully seated, not sharing lanes with an M.2 slot, and check any PCIe riser cable."
+            } else {
+                $g0 = $linkGpus[0]
+                $speedTip = if ($idleDownclocked) { "Link speed downclocking at idle (e.g. Gen 1/2) is normal power saving; lane width is at full x$($g0.CurrentLinkWidth)." } else { "GPU is negotiated at its full PCIe lane width (x$($g0.CurrentLinkWidth))." }
+                & $addCard "GPU PCIe link" "Full width (x$($g0.CurrentLinkWidth))" "Good" ($linkParts -join "  |  ") $speedTip
+            }
+        }
+    } catch { }
+
+    # 6. NVMe PCIe link width & generation (paired right next to GPU PCIe link; catches x2/x1 drops and slower M.2 slots)
+    try {
+        $nvmeLinks = @()
+        if ($null -ne $Preloaded -and $Preloaded.PSObject.Properties['NvmeLinksOk'] -and $Preloaded.NvmeLinksOk) {
+            $nvmeLinks = @($Preloaded.NvmeLinks)
+        } else {
+            Ensure-DisplayRefreshNative
+            $nvmeLinks = @([ZeroHook.DisplayRefreshNative]::GetPciNvmeLinks())
+        }
+        if ($nvmeLinks.Count -gt 0) {
+            $widthLow = @()
+            $genVeryLow = @()
+            $genSlotLower = @()
+            $nParts = @()
+            foreach ($nl in $nvmeLinks) {
+                $cw = [int]$nl.CurrentLinkWidth; $mw = [int]$nl.MaxLinkWidth
+                $cs = [int]$nl.CurrentLinkSpeed; $ms = [int]$nl.MaxLinkSpeed
+                $genStr = if ($cs -gt 0 -and $ms -gt 0) { "Gen $cs (max Gen $ms)" } elseif ($ms -gt 0) { "max Gen $ms" } else { "" }
+                $nParts += "$($nl.Name): x$cw (max x$mw)$(if ($genStr) { ", $genStr" })"
+                if ($cw -lt $mw) { $widthLow += $nl }
+                elseif ($cs -gt 0 -and $ms -gt 0 -and $cs -lt $ms) {
+                    if ($cs -le 2 -and $ms -ge 3) { $genVeryLow += $nl }
+                    else { $genSlotLower += $nl }
+                }
+            }
+            if ($widthLow.Count -gt 0) {
+                $w0 = $widthLow[0]
+                & $addCard "NVMe PCIe link" "Reduced (x$($w0.CurrentLinkWidth) / x$($w0.MaxLinkWidth))" "Warn" ($nParts -join "  |  ") "An NVMe SSD is using fewer PCIe lanes than it supports, cutting peak bandwidth. Check M.2 slot lane sharing in your motherboard manual and BIOS PCIe/M.2 settings."
+            } elseif ($genVeryLow.Count -gt 0) {
+                $g0 = $genVeryLow[0]
+                & $addCard "NVMe PCIe link" "Reduced (Gen $($g0.CurrentLinkSpeed) / Gen $($g0.MaxLinkSpeed))" "Warn" ($nParts -join "  |  ") "An NVMe SSD is running at Gen $($g0.CurrentLinkSpeed) instead of Gen $($g0.MaxLinkSpeed). Check BIOS M.2 link speed settings and drive seating."
+            } elseif ($genSlotLower.Count -gt 0) {
+                $s0 = $genSlotLower[0]
+                & $addCard "NVMe PCIe link" "Gen $($s0.CurrentLinkSpeed) slot (max Gen $($s0.MaxLinkSpeed))" "Info" ($nParts -join "  |  ") "Full x$($s0.CurrentLinkWidth) width, running at Gen $($s0.CurrentLinkSpeed) (drive supports Gen $($s0.MaxLinkSpeed)). Normal for a Gen $($s0.CurrentLinkSpeed) motherboard or chipset M.2 slot; move to a faster CPU-attached M.2 slot if you have one."
+            } else {
+                $ok0 = $nvmeLinks[0]
+                $pillStr = if ($nvmeLinks.Count -eq 1 -and [int]$ok0.CurrentLinkSpeed -gt 0) { "Full (x$($ok0.CurrentLinkWidth) Gen $($ok0.CurrentLinkSpeed))" } else { "Full speed" }
+                & $addCard "NVMe PCIe link" $pillStr "Good" ($nParts -join "  |  ") "NVMe SSD(s) negotiated at full PCIe lane width and generation."
+            }
+        }
+    } catch { }
+
+    # 7. Optimizations for Windowed Games, G-SYNC / FreeSync & VRR
     $build = Get-WindowsBuildNumber
     $dxRaw = [string](Get-RegistryValueFast -Path "$UserRegRoot\Software\Microsoft\DirectX\UserGpuPreferences" -Name "DirectXUserGlobalSettings")
     $swapOff = ($dxRaw -match '(?i)SwapEffectUpgradeEnable=0')
@@ -32258,28 +33361,8 @@ function Get-PcHealthCheckData {
         & $addCard "Windowed games & VRR" "Good" "Good" ($dxParts -join "  |  ") $vrrNote
     }
 
-    # 6. Power Plan + USB Selective Suspend / USB 3 LPM + PCIe ASPM + Fast Startup
+    # 8. Windows Game Mode & Dual-CCD Ryzen
     $scheme = Get-ActivePowerSchemeInfo
-    $usbVal = Get-PowerPlanAcSettingValue -SchemeGuid $scheme.Guid -SubgroupGuid $PowerPlanSubgroupUsb -SettingGuid $PowerPlanSettingUsb
-    $usb3LpmVal = Get-PowerPlanAcSettingValue -SchemeGuid $scheme.Guid -SubgroupGuid $PowerPlanSubgroupUsb -SettingGuid $PowerPlanSettingUsb3Lpm
-    $pcieVal = Get-PowerPlanAcSettingValue -SchemeGuid $scheme.Guid -SubgroupGuid $PowerPlanSubgroupPcie -SettingGuid $PowerPlanSettingPcie
-    $fsInfo = Get-FastStartupStatus
-    $usbText = if ($null -eq $usbVal) { "unknown" } elseif ($usbVal -eq 0) { "Off" } else { "On" }
-    $usb3LpmText = switch ($usb3LpmVal) { 0 { "Off" } 1 { "Min savings" } 2 { "Moderate savings" } 3 { "Max savings" } default { "unknown" } }
-    $pcieText = switch ($pcieVal) { 0 { "Off" } 1 { "Moderate savings" } 2 { "Max savings" } default { "unknown" } }
-    $fsText = if (-not $fsInfo.Known) { "unknown" } elseif ($fsInfo.Active) { "On" } else { "Off" }
-    $usbSummaryPart = if ($null -ne $usb3LpmVal) { "USB Suspend / 3 LPM (AC): $usbText / $usb3LpmText" } else { "USB Suspend (AC): $usbText" }
-    $pwrSummary = "Plan: $($scheme.Name)  |  $usbSummaryPart  |  PCIe ASPM (AC): $pcieText  |  Fast Startup: $fsText"
-    if ($scheme.KnownKind -eq "PowerSaver") {
-        & $addCard "Power Plan & USB/PCIe" "Power saver" "Warn" $pwrSummary "Power saver aggressively throttles CPU boost clocks and increases frame-time spikes. Switch to Balanced or High performance in Control Panel > Power Options."
-    } elseif ($isDesktop -eq $true -and (($null -ne $usbVal -and $usbVal -ne 0) -or ($null -ne $usb3LpmVal -and $usb3LpmVal -ne 0) -or ($null -ne $pcieVal -and $pcieVal -ne 0))) {
-        & $addCard "Power Plan & USB/PCIe" "Sleep features on" "Warn" $pwrSummary "On desktops, USB Selective Suspend, USB 3 Link Power Management and PCIe Link State Power Management can cause mouse/audio wake hitches and PCIe link wake latency. You can turn them off cleanly in ZeroHook's Windows tweaks window."
-    } else {
-        $pwrTip = if ($fsInfo.Active) { "Power plan and link settings look good. Fast Startup is on (Shut down hibernates drivers instead of a full cold boot); you can turn it off in ZeroHook's Windows tweaks while keeping Hibernate." } else { "Active power plan, link power settings and Fast Startup look good for gaming." }
-        & $addCard "Power Plan & USB/PCIe" "Good" "Good" $pwrSummary $pwrTip
-    }
-
-    # 7. Windows Game Mode & Dual-CCD Ryzen
     $gmOn = Test-WindowsGameModeOn
     $cpuName = ""
     try {
@@ -32301,7 +33384,51 @@ function Get-PcHealthCheckData {
         & $addCard "Windows Game Mode" "ON" "Good" $gmSum "Windows Game Mode is enabled."
     }
 
-    # 8. Core isolation (VBS / Memory integrity)
+    # 8b. Dual-CCD Ryzen 9 X3D Core Parking check (shown only on dual-CCD X3D CPUs)
+    $dualCcdX3d = ($cpuName -match '(?i)Ryzen\s+9\s+(7900X3D|7950X3D|9900X3D|9950X3D2?|7945HX3D)\b')
+    if ($dualCcdX3d) {
+        $vcacheSvc = $null
+        try { $vcacheSvc = Get-Service -Name "amd3dvcacheSvc" -ErrorAction SilentlyContinue } catch { }
+        $vcacheOk = ($null -ne $vcacheSvc -and "$($vcacheSvc.Status)" -eq "Running")
+        $vcacheTxt = if (-not $vcacheSvc) { "not installed" } else { "$($vcacheSvc.Status)" }
+        $ppmStart = Get-RegistryValueFast -Path "HKLM:\SYSTEM\CurrentControlSet\Services\amdppm" -Name "Start"
+        $ppmOk = ($null -ne $ppmStart -and [int]$ppmStart -ne 4)
+        $ppmTxt = if ($null -eq $ppmStart) { "not found" } elseif ([int]$ppmStart -eq 4) { "Disabled" } else { "Active" }
+        $planBalanced = ($scheme.KnownKind -eq "Balanced") -or ("$($scheme.Guid)" -ieq "381b4222-f694-41f0-9685-ff5bb260df2e")
+        $x3dIssues = [System.Collections.Generic.List[string]]::new()
+        if (-not $vcacheOk) { [void]$x3dIssues.Add("AMD 3D V-Cache service ($vcacheTxt)") }
+        if (-not $ppmOk) { [void]$x3dIssues.Add("AMD PPM driver ($ppmTxt)") }
+        if (-not $planBalanced) { [void]$x3dIssues.Add("Power Plan is '$($scheme.Name)' (Balanced required)") }
+        if (-not $gmOn) { [void]$x3dIssues.Add("Windows Game Mode is OFF") }
+        $x3dSum = "3D V-Cache svc: $vcacheTxt  |  AMD PPM: $ppmTxt  |  Power Plan: $($scheme.Name)  |  Game Mode: $(if ($gmOn) { 'ON' } else { 'OFF' })"
+        if ($x3dIssues.Count -gt 0) {
+            & $addCard "Ryzen X3D core parking" "Check setup" "Warn" $x3dSum ("Dual-CCD X3D core parking needs: " + ($x3dIssues -join "; ") + ". Use Windows Balanced power plan (High/Ultimate Performance disables core parking), keep AMD Chipset drivers installed, and leave Game Mode ON.")
+        } else {
+            & $addCard "Ryzen X3D core parking" "Ready" "Good" $x3dSum "Balanced power plan, AMD 3D V-Cache Optimizer, AMD PPM driver and Game Mode are all ready so games park onto the 3D V-Cache CCD."
+        }
+    }
+
+    # 9. Power Plan + USB Selective Suspend / USB 3 LPM + PCIe ASPM + Fast Startup
+    $usbVal = Get-PowerPlanAcSettingValue -SchemeGuid $scheme.Guid -SubgroupGuid $PowerPlanSubgroupUsb -SettingGuid $PowerPlanSettingUsb
+    $usb3LpmVal = Get-PowerPlanAcSettingValue -SchemeGuid $scheme.Guid -SubgroupGuid $PowerPlanSubgroupUsb -SettingGuid $PowerPlanSettingUsb3Lpm
+    $pcieVal = Get-PowerPlanAcSettingValue -SchemeGuid $scheme.Guid -SubgroupGuid $PowerPlanSubgroupPcie -SettingGuid $PowerPlanSettingPcie
+    $fsInfo = Get-FastStartupStatus
+    $usbText = if ($null -eq $usbVal) { "unknown" } elseif ($usbVal -eq 0) { "Off" } else { "On" }
+    $usb3LpmText = switch ($usb3LpmVal) { 0 { "Off" } 1 { "Min savings" } 2 { "Moderate savings" } 3 { "Max savings" } default { "unknown" } }
+    $pcieText = switch ($pcieVal) { 0 { "Off" } 1 { "Moderate savings" } 2 { "Max savings" } default { "unknown" } }
+    $fsText = if (-not $fsInfo.Known) { "unknown" } elseif ($fsInfo.Active) { "On" } else { "Off" }
+    $usbSummaryPart = if ($null -ne $usb3LpmVal) { "USB Suspend / 3 LPM (AC): $usbText / $usb3LpmText" } else { "USB Suspend (AC): $usbText" }
+    $pwrSummary = "Plan: $($scheme.Name)  |  $usbSummaryPart  |  PCIe ASPM (AC): $pcieText  |  Fast Startup: $fsText"
+    if ($scheme.KnownKind -eq "PowerSaver") {
+        & $addCard "Power Plan & USB/PCIe" "Power saver" "Warn" $pwrSummary "Power saver aggressively throttles CPU boost clocks and increases frame-time spikes. Switch to Balanced or High performance in Control Panel > Power Options."
+    } elseif ($isDesktop -eq $true -and (($null -ne $usbVal -and $usbVal -ne 0) -or ($null -ne $usb3LpmVal -and $usb3LpmVal -ne 0) -or ($null -ne $pcieVal -and $pcieVal -ne 0))) {
+        & $addCard "Power Plan & USB/PCIe" "Sleep features on" "Warn" $pwrSummary "On desktops, USB Selective Suspend, USB 3 Link Power Management and PCIe Link State Power Management can cause mouse/audio wake hitches and PCIe link wake latency. You can turn them off cleanly in ZeroHook's Windows tweaks window."
+    } else {
+        $pwrTip = if ($fsInfo.Active) { "Power plan and link settings look good. Fast Startup is on (Shut down hibernates drivers instead of a full cold boot); you can turn it off in ZeroHook's Windows tweaks while keeping Hibernate." } else { "Active power plan, link power settings and Fast Startup look good for gaming." }
+        & $addCard "Power Plan & USB/PCIe" "Good" "Good" $pwrSummary $pwrTip
+    }
+
+    # 10. Core isolation (VBS / Memory integrity)
     $vbs = if ($null -ne $Preloaded) { Get-VbsStatusInfo -PreloadedDg $Preloaded.DeviceGuard } else { Get-VbsStatusInfo }
     if ($vbs.Available) {
         if ($vbs.VbsRunning -or $vbs.HvciRunning) {
@@ -32315,7 +33442,7 @@ function Get-PcHealthCheckData {
         & $addCard "Core isolation (VBS / HVCI)" "Unknown" "Unknown" "Could not read Core isolation / VBS status." "Check Windows Security > Device security > Core isolation."
     }
 
-    # 9. Fault Tolerant Heap (FTH)
+    # 11. Fault Tolerant Heap (FTH)
     $fth = Get-FthStatusInfo
     if ($fth.Supported -and $fth.Readable) {
         $fthCnt = @($fth.Entries).Count
@@ -32329,7 +33456,7 @@ function Get-PcHealthCheckData {
         }
     }
 
-    # 10. Windows Error Reporting (WerSvc)
+    # 12. Windows Error Reporting (WerSvc)
     $werOff = Get-WerDisabledInfo
     if ($werOff) {
         & $addCard "Windows Error Reporting" "Disabled" "Warn" "Windows Error Reporting (WerSvc) is $($werOff.State.ToLowerInvariant())." "With WerSvc off, game crashes and freezes won't be logged to Event Viewer or shown in ZeroHook's Windows Errors tab."
@@ -32337,7 +33464,7 @@ function Get-PcHealthCheckData {
         & $addCard "Windows Error Reporting" "Normal" "Good" "Windows Error Reporting (WerSvc) is available." "Game crashes and driver hangs will be recorded normally for Windows Errors."
     }
 
-    # 11. Windows Page File (virtual memory)
+    # 13. Windows Page File (virtual memory)
     try {
         $pfAuto = $null
         if ($null -ne $Preloaded) {
@@ -32401,7 +33528,7 @@ function Get-PcHealthCheckData {
         & $addCard "Windows page file" "Unknown" "Unknown" "Could not read Windows page file configuration." "Check System Properties > Performance > Advanced > Virtual memory."
     }
 
-    # 12. Drive SMART / health status (native Windows Storage WMI + Win32_DiskDrive fallback)
+    # 14. Drive SMART / health status (native Windows Storage WMI + Win32_DiskDrive fallback)
     try {
         $pDisks = @()
         if ($null -ne $Preloaded) {
@@ -32518,6 +33645,7 @@ function Refresh-PcHealthCheckTab {
     if (-not $HcPanel -or -not $TxtHcSummary) { return }
     if (-not $PSBoundParameters.ContainsKey('Preloaded')) {
         $HcPanel.Children.Clear()
+        $HcPanel.RowDefinitions.Clear()
         if ($TxtHcCopyNote) { $TxtHcCopyNote.Text = "" }
         $TxtHcSummary.Text = (Get-ZeroHookUiText 'Checking hardware and Windows gaming settings...')
         $TxtHcSummary.Foreground = Get-CachedBrush "#E4E4E7"
@@ -32530,6 +33658,7 @@ function Refresh-PcHealthCheckTab {
                 SticksOk = $false; Sticks = @()
                 DisplaysOk = $false; Displays = @()
                 GpuBarsOk = $false; GpuBars = @()
+                NvmeLinksOk = $false; NvmeLinks = @()
                 GpuHagsOk = $false; GpuHags = @()
                 GpuVrrOk = $false; GpuVrr = $null
                 DeviceGuard = [PSCustomObject]@{ Ok = $false; Value = $null }
@@ -32543,6 +33672,7 @@ function Refresh-PcHealthCheckTab {
             if ('ZeroHook.DisplayRefreshNative' -as [type]) {
                 try { $pre.Displays = @([ZeroHook.DisplayRefreshNative]::GetDisplays()); $pre.DisplaysOk = $true } catch { }
                 try { $pre.GpuBars = @([ZeroHook.DisplayRefreshNative]::GetPciGpuBars()); $pre.GpuBarsOk = $true } catch { }
+                try { $pre.NvmeLinks = @([ZeroHook.DisplayRefreshNative]::GetPciNvmeLinks()); $pre.NvmeLinksOk = $true } catch { }
                 try { $pre.GpuHags = @([ZeroHook.DisplayRefreshNative]::GetGpuHags()); $pre.GpuHagsOk = $true } catch { }
                 try { $pre.GpuVrr = [ZeroHook.DisplayRefreshNative]::GetGpuVrrStatus(); $pre.GpuVrrOk = $true } catch { }
             }
@@ -32591,6 +33721,7 @@ function Refresh-PcHealthCheckTab {
     }
 
     $HcPanel.Children.Clear()
+    $HcPanel.RowDefinitions.Clear()
     $hcSw = [System.Diagnostics.Stopwatch]::StartNew()
     $items = @(Get-PcHealthCheckData -Preloaded $Preloaded)
     $hcSw.Stop()
@@ -32607,6 +33738,12 @@ function Refresh-PcHealthCheckTab {
 
     # Show warnings first so actionable issues are immediately visible
     $ordered = @($items | Sort-Object @{ Expression = { switch ($_.Level) { "Warn" { 0 } "Info" { 1 } "Good" { 2 } default { 3 } } } })
+    $rowCount = [int][Math]::Ceiling($ordered.Count / 2.0)
+    for ($r = 0; $r -lt $rowCount; $r++) {
+        $rd = New-Object System.Windows.Controls.RowDefinition
+        $rd.Height = [System.Windows.GridLength]::Auto
+        [void]$HcPanel.RowDefinitions.Add($rd)
+    }
     $cardIdx = 0
     foreach ($it in $ordered) {
         $pillBg, $pillBd, $pillFg = switch ($it.Level) {
@@ -32615,14 +33752,19 @@ function Refresh-PcHealthCheckTab {
             "Info" { "#132638", "#1E4B6E", "#38BDF8" }
             default { "#202026", "#3F3F46", "#A1A1AA" }
         }
+        $rowIdx = [int][Math]::Floor($cardIdx / 2)
+        $colIdx = $cardIdx % 2
         $card = New-Object System.Windows.Controls.Border
         $card.Background = Get-CachedBrush "#1C1C21"
         $card.BorderBrush = Get-CachedBrush $(if ($it.Level -eq "Warn") { "#854D0E" } else { "#2C2C33" })
         $card.BorderThickness = [System.Windows.Thickness]::new(1)
         $card.CornerRadius = [System.Windows.CornerRadius]::new(8)
-        $card.Padding = [System.Windows.Thickness]::new(14, 10, 14, 11)
-        $rightGap = if (($cardIdx % 2) -eq 0) { 8 } else { 0 }
-        $card.Margin = [System.Windows.Thickness]::new(0, 0, $rightGap, 8)
+        $card.Padding = [System.Windows.Thickness]::new(12, 8, 12, 9)
+        $rightGap = if ($colIdx -eq 0) { 8 } else { 0 }
+        $bottomGap = if ($rowIdx -lt ($rowCount - 1)) { 6 } else { 0 }
+        $card.Margin = [System.Windows.Thickness]::new(0, 0, $rightGap, $bottomGap)
+        [System.Windows.Controls.Grid]::SetRow($card, $rowIdx)
+        [System.Windows.Controls.Grid]::SetColumn($card, $colIdx)
         $cardIdx++
         $st = New-Object System.Windows.Controls.StackPanel
 
@@ -32656,7 +33798,7 @@ function Refresh-PcHealthCheckTab {
         $sTxt.FontSize = 12
         $sTxt.Foreground = Get-CachedBrush "#F4F4F5"
         $sTxt.TextWrapping = [System.Windows.TextWrapping]::Wrap
-        $sTxt.Margin = [System.Windows.Thickness]::new(0, 6, 0, 0)
+        $sTxt.Margin = [System.Windows.Thickness]::new(0, 4, 0, 0)
         [void]$st.Children.Add($sTxt)
 
         if ($it.Tip) {
@@ -32665,7 +33807,7 @@ function Refresh-PcHealthCheckTab {
             $tipTxt.FontSize = 11.5
             $tipTxt.Foreground = Get-CachedBrush "#A1A1AA"
             $tipTxt.TextWrapping = [System.Windows.TextWrapping]::Wrap
-            $tipTxt.Margin = [System.Windows.Thickness]::new(0, 4, 0, 0)
+            $tipTxt.Margin = [System.Windows.Thickness]::new(0, 3, 0, 0)
             [void]$st.Children.Add($tipTxt)
         }
         $card.Child = $st
@@ -33187,6 +34329,492 @@ namespace ZeroHook.DpcBench
     Add-Type -TypeDefinition $code -ErrorAction Stop
 }
 
+function ConvertTo-FriendlyGpuDriverVersion {
+    param(
+        [string]$Vendor = "",
+        [string]$RawVersion = "",
+        [string]$AdrenalinVersion = ""
+    )
+    $raw = "$RawVersion".Trim()
+    $adr = "$AdrenalinVersion".Trim()
+    if ($Vendor -eq "NVIDIA" -and $raw -match '^\d+\.\d+\.(\d+)\.(\d+)$') {
+        $d1 = ([int]$Matches[1]) % 10
+        $d2 = $Matches[2].PadLeft(4, '0')
+        if ($d2.Length -gt 4) { $d2 = $d2.Substring($d2.Length - 4) }
+        $short = "$d1$($d2.Substring(0, 2)).$($d2.Substring(2, 2))"
+        return [PSCustomObject]@{ Display = "$short ($raw)"; Short = $short }
+    }
+    if ($Vendor -eq "AMD" -and $adr) {
+        return [PSCustomObject]@{ Display = "Adrenalin $adr ($raw)"; Short = "Adrenalin $adr" }
+    }
+    return [PSCustomObject]@{ Display = $raw; Short = $raw }
+}
+
+# Fast direct registry read of installed PCI GPUs and driver versions (~1 ms, skips virtual display drivers).
+function Get-DpcGpuDriversInfo {
+    $gpus = [System.Collections.Generic.List[object]]::new()
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $root = $null
+    try {
+        $root = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}", $false)
+        if ($root) {
+            foreach ($n in @($root.GetSubKeyNames() | Where-Object { $_ -match '^\d{4}$' } | Sort-Object)) {
+                $sub = $null
+                try {
+                    $sub = $root.OpenSubKey($n, $false)
+                    if (-not $sub) { continue }
+                    $matchId = "$($sub.GetValue('MatchingDeviceId'))".Trim()
+                    if ($matchId -notmatch '(?i)^PCI\\VEN_(10DE|1002|8086)') { continue }
+                    $venCode = $Matches[1].ToUpperInvariant()
+                    $vendor = switch ($venCode) { "10DE" { "NVIDIA" } "1002" { "AMD" } "8086" { "Intel" } default { "Other" } }
+                    $desc = "$($sub.GetValue('DriverDesc'))".Trim()
+                    $rawVer = "$($sub.GetValue('DriverVersion'))".Trim()
+                    $drvDate = "$($sub.GetValue('DriverDate'))".Trim()
+                    $adrVer = "$($sub.GetValue('RadeonSoftwareVersion'))".Trim()
+                    if (-not $desc) { continue }
+                    $dedupKey = "$desc|$rawVer"
+                    if (-not $seen.Add($dedupKey)) { continue }
+                    $fv = ConvertTo-FriendlyGpuDriverVersion -Vendor $vendor -RawVersion $rawVer -AdrenalinVersion $adrVer
+                    $kDrv = switch ($vendor) { "NVIDIA" { "nvlddmkm.sys" } "AMD" { "amdkmdag.sys" } "Intel" { "igdkmdn64.sys" } default { "" } }
+                    $isIntegrated = ($vendor -eq "AMD" -and $desc -match '(?i)^AMD Radeon(\(TM\))?\s+Graphics$') -or
+                                    ($vendor -eq "Intel" -and $desc -notmatch '(?i)\bArc\b')
+                    $sortRank = if ($vendor -eq "NVIDIA") { 0 } elseif ($vendor -eq "AMD" -and -not $isIntegrated) { 1 } elseif ($vendor -eq "Intel" -and -not $isIntegrated) { 2 } else { 3 }
+                    [void]$gpus.Add([PSCustomObject]@{
+                        Name         = $desc
+                        Vendor       = $vendor
+                        RawVersion   = $rawVer
+                        ShortVersion = $fv.Short
+                        DisplayVer   = $fv.Display
+                        DriverDate   = $drvDate
+                        KernelDriver = $kDrv
+                        SortRank     = $sortRank
+                    })
+                } catch { }
+                finally { if ($sub) { $sub.Close() } }
+            }
+        }
+    } catch { }
+    finally { if ($root) { $root.Close() } }
+
+    $ordered = @($gpus | Sort-Object SortRank, Name)
+    $summaryParts = @($ordered | ForEach-Object {
+        $dPart = if ($_.DisplayVer) { "driver $($_.DisplayVer)" } else { "driver unknown" }
+        "$($_.Name) ($dPart)"
+    })
+    $summary = if ($summaryParts.Count -gt 0) { $summaryParts -join "; " } else { "Unknown" }
+    $shortDrv = if ($ordered.Count -gt 0 -and $ordered[0].ShortVersion) { [string]$ordered[0].ShortVersion } else { "unknown" }
+    return [PSCustomObject]@{ Gpus = $ordered; Summary = $summary; ShortDriver = $shortDrv }
+}
+
+function New-DpcSnapshotObject {
+    param(
+        [string]$Timestamp,
+        [int]$Seconds,
+        [string]$TraceTool,
+        $GpuInfo,
+        $TimerResult,
+        $CpuRows,
+        $EtlResult
+    )
+    $busiestCpu = $null
+    if ($CpuRows -and @($CpuRows).Count -gt 0) {
+        $totIrq = 0.0; $best = $CpuRows[0]
+        foreach ($cr in @($CpuRows)) {
+            $totIrq += [double]$cr.IrqPerSec
+            if ([double]$cr.IrqPerSec -gt [double]$best.IrqPerSec) { $best = $cr }
+        }
+        $share = if ($totIrq -gt 0) { [int][math]::Round(100.0 * [double]$best.IrqPerSec / $totIrq, 0) } else { 0 }
+        $busiestCpu = [PSCustomObject]@{ Cpu = [int]$best.Cpu; SharePct = $share }
+    }
+    $timerObj = $null
+    if ($TimerResult -and $TimerResult.Count -gt 0) {
+        $timerObj = [PSCustomObject]@{
+            Count        = [int]$TimerResult.Count
+            TimerResMs   = [math]::Round([double]$TimerResult.TimerResMs, 3)
+            MedianUs     = [math]::Round([double]$TimerResult.MedianUs, 1)
+            P90ExtraUs   = [math]::Round([double]$TimerResult.P90ExtraUs, 1)
+            P99ExtraUs   = [math]::Round([double]$TimerResult.P99ExtraUs, 1)
+            P999ExtraUs  = [math]::Round([double]$TimerResult.P999ExtraUs, 1)
+            WorstExtraUs = [math]::Round([double]$TimerResult.WorstExtraUs, 1)
+            Over100      = [int]$TimerResult.Over100
+            Over500      = [int]$TimerResult.Over500
+            Over1000     = [int]$TimerResult.Over1000
+        }
+    }
+    $worstSpike = $null
+    $dpcList = [System.Collections.Generic.List[object]]::new()
+    $isrList = [System.Collections.Generic.List[object]]::new()
+    $keyDrivers = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($kd in @("nvlddmkm.sys", "amdkmdag.sys", "amdkmdap.sys", "igdkmdn64.sys", "igdkmd64.sys", "igdkmdnd64.sys", "dxgkrnl.sys", "ntoskrnl.exe", "Wdf01000.sys")) {
+        [void]$keyDrivers.Add($kd)
+    }
+    if ($EtlResult -and $EtlResult.Ok) {
+        if ($EtlResult.WorstSpikes -and $EtlResult.WorstSpikes.Length -gt 0) {
+            $w = $EtlResult.WorstSpikes[0]
+            $worstSpike = [PSCustomObject]@{
+                Driver = [string]$w.Driver
+                Kind   = [string]$w.Kind
+                Us     = [math]::Round([double]$w.Us, 1)
+                Cpu    = [int]$w.Cpu
+            }
+        }
+        $idx = 0
+        foreach ($dr in @($EtlResult.TopDpc)) {
+            if (-not $dr) { continue }
+            if ($idx -lt 12 -or $keyDrivers.Contains([string]$dr.Driver)) {
+                [void]$dpcList.Add([PSCustomObject]@{
+                    Driver      = [string]$dr.Driver
+                    CallsPerSec = [math]::Round([double]$dr.CallsPerSec, 1)
+                    AvgUs       = [math]::Round([double]$dr.AvgUs, 1)
+                    MaxUs       = [math]::Round([double]$dr.MaxUs, 1)
+                    OverLimit   = [int]$dr.OverLimit
+                    Over500     = [int]$dr.Over500
+                })
+            }
+            $idx++
+        }
+        $idx = 0
+        foreach ($dr in @($EtlResult.TopIsr)) {
+            if (-not $dr) { continue }
+            if ($idx -lt 10 -or $keyDrivers.Contains([string]$dr.Driver)) {
+                [void]$isrList.Add([PSCustomObject]@{
+                    Driver      = [string]$dr.Driver
+                    CallsPerSec = [math]::Round([double]$dr.CallsPerSec, 1)
+                    AvgUs       = [math]::Round([double]$dr.AvgUs, 1)
+                    MaxUs       = [math]::Round([double]$dr.MaxUs, 1)
+                    OverLimit   = [int]$dr.OverLimit
+                    Over500     = [int]$dr.Over500
+                })
+            }
+            $idx++
+        }
+    }
+    $gpuArr = @()
+    if ($GpuInfo -and $GpuInfo.Gpus) {
+        $gpuArr = @($GpuInfo.Gpus | ForEach-Object {
+            [PSCustomObject]@{
+                Name         = [string]$_.Name
+                Vendor       = [string]$_.Vendor
+                ShortVersion = [string]$_.ShortVersion
+                RawVersion   = [string]$_.RawVersion
+                KernelDriver = [string]$_.KernelDriver
+            }
+        })
+    }
+    return [PSCustomObject]@{
+        Schema          = 1
+        Timestamp       = $Timestamp
+        ZeroHookVersion = "$AppDisplayVersion"
+        Seconds         = $Seconds
+        TraceTool       = $TraceTool
+        GpuSummary      = if ($GpuInfo) { [string]$GpuInfo.Summary } else { "Unknown" }
+        ShortDriver     = if ($GpuInfo) { [string]$GpuInfo.ShortDriver } else { "unknown" }
+        Gpus            = $gpuArr
+        Timer           = $timerObj
+        BusiestCpu      = $busiestCpu
+        WorstSpike      = $worstSpike
+        DriversDpc      = $dpcList.ToArray()
+        DriversIsr      = $isrList.ToArray()
+    }
+}
+
+function Get-SavedDpcBaseline {
+    if (-not $DpcBaselineFile -or -not (Test-Path -LiteralPath $DpcBaselineFile -PathType Leaf)) { return $null }
+    try {
+        if (Test-IsReparsePoint -Path $DpcBaselineFile) { return $null }
+        $raw = [System.IO.File]::ReadAllText($DpcBaselineFile, (New-Object System.Text.UTF8Encoding($false)))
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+        $obj = $raw | ConvertFrom-Json -ErrorAction Stop
+        if ($obj -and $obj.PSObject.Properties['Timestamp']) { return $obj }
+    } catch { Write-DiagnosticSkip -Source "DIAG" -Context "Read saved DPC baseline" -Target $DpcBaselineFile -ErrorRecord $_ }
+    return $null
+}
+
+function Save-DpcBaseline {
+    param($Snapshot)
+    if (-not $Snapshot -or -not $DpcBaselineFile) { return $false }
+    try {
+        $dir = Split-Path -Parent $DpcBaselineFile
+        if (Test-PathHasReparsePoint -Path $dir) { return $false }
+        if (-not (Test-Path -LiteralPath $dir)) { [void][System.IO.Directory]::CreateDirectory($dir) }
+        if (Test-IsReparsePoint -Path $DpcBaselineFile) { return $false }
+        $json = $Snapshot | ConvertTo-Json -Depth 5
+        [System.IO.File]::WriteAllText($DpcBaselineFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+        return $true
+    } catch {
+        Write-DiagnosticSkip -Source "DIAG" -Context "Save DPC baseline" -Target $DpcBaselineFile -ErrorRecord $_
+        return $false
+    }
+}
+
+function Remove-DpcBaseline {
+    if (-not $DpcBaselineFile -or -not (Test-Path -LiteralPath $DpcBaselineFile -PathType Leaf)) { return $false }
+    try {
+        if (Test-IsReparsePoint -Path $DpcBaselineFile) { return $false }
+        [System.IO.File]::Delete($DpcBaselineFile)
+        return $true
+    } catch {
+        Write-DiagnosticSkip -Source "DIAG" -Context "Delete DPC baseline" -Target $DpcBaselineFile -ErrorRecord $_
+        return $false
+    }
+}
+
+function Get-DpcDriverHint {
+    param([string]$DriverName)
+    $d = "$DriverName".Trim().ToLowerInvariant()
+    if (-not $d) {
+        return [PSCustomObject]@{ Label = "System or third-party driver"; Tip = "Check the driver version or paste the full report into an AI." }
+    }
+    if ($d -eq "nvlddmkm.sys") {
+        return [PSCustomObject]@{ Label = "NVIDIA GPU driver"; Tip = "Try disabling MSI Afterburner Power % polling, checking PCIe ASPM, or testing a different driver." }
+    }
+    if ($d -in @("amdkmdag.sys", "amdkmdap.sys", "amdkmpfd.sys")) {
+        return [PSCustomObject]@{ Label = "AMD Radeon GPU driver"; Tip = "Check overlay hooks, GPU sensor polling, or try a clean driver install." }
+    }
+    if ($d -like "igdkmd*.sys") {
+        return [PSCustomObject]@{ Label = "Intel Graphics kernel driver"; Tip = "Check display / iGPU driver version." }
+    }
+    if ($d -eq "dxgkrnl.sys") {
+        return [PSCustomObject]@{ Label = "DirectX Graphics Kernel"; Tip = "Often spikes alongside GPU drivers, overlays, HAGS, or display wake-ups." }
+    }
+    if ($d -in @("ndis.sys", "tcpip.sys", "afd.sys", "rspndr.sys") -or $d -like "rt640*.sys" -or $d -like "rt25*.sys" -or $d -like "e1d*.sys" -or $d -like "e2f*.sys" -or $d -like "netwtw*.sys" -or $d -like "rtwlane*.sys") {
+        return [PSCustomObject]@{ Label = "Network stack / NIC driver"; Tip = "Try More > Windows tweaks > Network adapter (NIC) power-saving off and update LAN/Wi-Fi drivers." }
+    }
+    if ($d -in @("usbxhci.sys", "usbhub3.sys", "usbport.sys", "ucx01000.sys")) {
+        return [PSCustomObject]@{ Label = "USB controller driver"; Tip = "Try More > Windows tweaks > USB power-saving off (desktops) or test unplugging high-polling dongles/hubs." }
+    }
+    if ($d -eq "acpi.sys") {
+        return [PSCustomObject]@{ Label = "Motherboard ACPI / embedded controller"; Tip = "Often triggered by RGB/sensor polling apps (keep blocked in ZeroHook) or BIOS/chipset firmware." }
+    }
+    if ($d -eq "wdf01000.sys") {
+        return [PSCustomObject]@{ Label = "Windows Driver Framework (USB, audio, Bluetooth, RGB, chipset)"; Tip = "Update chipset, audio, and peripheral drivers." }
+    }
+    if ($d -in @("storport.sys", "stornvme.sys") -or $d -like "iastor*.sys" -or $d -like "*nvme*.sys") {
+        return [PSCustomObject]@{ Label = "NVMe / storage controller driver"; Tip = "Check SSD firmware, chipset storage drivers, and background disk indexing." }
+    }
+    if ($d -in @("hdaudbus.sys", "portcls.sys", "rtkvhd64.sys", "nvhda64v.sys", "usbaudio.sys")) {
+        return [PSCustomObject]@{ Label = "Audio driver"; Tip = "Update motherboard / USB DAC audio driver and check MSI Mode & Interrupts." }
+    }
+    if ($d -in @("ntoskrnl.exe", "hal.dll")) {
+        return [PSCustomObject]@{ Label = "Windows kernel / scheduler"; Tip = "Check background CPU spikes, active power plan, and motherboard BIOS/AGESA." }
+    }
+    if ($d -in @("vgk.sys", "bedaisy.sys") -or $d -like "easyanticheat*.sys" -or $d -like "faceit*.sys") {
+        return [PSCustomObject]@{ Label = "Anti-cheat kernel driver"; Tip = "Normal while active; update the game/anti-cheat if spikes persist at idle." }
+    }
+    return [PSCustomObject]@{ Label = "System or third-party driver"; Tip = "Update this driver or paste the full report into an AI for a deeper breakdown." }
+}
+
+function Format-DpcDiagnosisSummary {
+    param($EtlResult, $TimerResult, $CpuRows)
+    $out = [System.Collections.Generic.List[string]]::new()
+    [void]$out.Add("6. PLAIN-ENGLISH SUMMARY")
+    $addWrapped = {
+        param([string]$Prefix, [string]$ContPrefix, [string]$Text, [int]$MaxLen = 88)
+        $words = @("$Text" -split '\s+' | Where-Object { $_ })
+        $line = $Prefix
+        foreach ($w in $words) {
+            $sep = if ($line -eq $Prefix -or $line -eq $ContPrefix) { "" } else { " " }
+            if (($line.Length + $sep.Length + $w.Length) -gt $MaxLen -and $line -ne $Prefix -and $line -ne $ContPrefix) {
+                [void]$out.Add($line)
+                $line = $ContPrefix + $w
+            } else {
+                $line += $sep + $w
+            }
+        }
+        if ($line -ne $Prefix -or $words.Count -eq 0) { [void]$out.Add($line) }
+    }
+
+    # Align driver threshold with the top WORST DRIVER card (>= 250 us amber, >= 1000 us red)
+    $culprits = [System.Collections.Generic.List[object]]::new()
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $worstDr = $null
+    $totalDrOver500 = 0
+    if ($EtlResult -and $EtlResult.Ok) {
+        $cand = [System.Collections.Generic.List[object]]::new()
+        foreach ($dr in @($EtlResult.TopDpc)) {
+            if (-not $dr) { continue }
+            $mx = [double]$dr.MaxUs
+            if ($dr.PSObject.Properties['Over500']) { $totalDrOver500 += [int]$dr.Over500 }
+            if (-not $worstDr -or $mx -gt $worstDr.MaxUs) {
+                $worstDr = [PSCustomObject]@{ Driver = [string]$dr.Driver; Kind = "DPC"; MaxUs = $mx }
+            }
+            if ($mx -ge 250.0) {
+                [void]$cand.Add([PSCustomObject]@{ Driver = [string]$dr.Driver; Kind = "DPC"; MaxUs = $mx })
+            }
+        }
+        foreach ($dr in @($EtlResult.TopIsr)) {
+            if (-not $dr) { continue }
+            $mx = [double]$dr.MaxUs
+            if ($dr.PSObject.Properties['Over500']) { $totalDrOver500 += [int]$dr.Over500 }
+            if (-not $worstDr -or $mx -gt $worstDr.MaxUs) {
+                $worstDr = [PSCustomObject]@{ Driver = [string]$dr.Driver; Kind = "ISR"; MaxUs = $mx }
+            }
+            if ($mx -ge 250.0) {
+                [void]$cand.Add([PSCustomObject]@{ Driver = [string]$dr.Driver; Kind = "ISR"; MaxUs = $mx })
+            }
+        }
+        foreach ($c in @($cand | Sort-Object MaxUs -Descending)) {
+            if ($seen.Add($c.Driver)) {
+                [void]$culprits.Add($c)
+                if ($culprits.Count -ge 5) { break }
+            }
+        }
+    }
+
+    # Align timer jitter checks with the top TIMER JITTER card (red: Worst>=2000 or Over1000>=5; amber: P99>=250 or Over500>=3)
+    $tOver500 = if ($TimerResult -and $TimerResult.PSObject.Properties['Over500']) { [int]$TimerResult.Over500 } else { 0 }
+    $tOver1000 = if ($TimerResult -and $TimerResult.PSObject.Properties['Over1000']) { [int]$TimerResult.Over1000 } else { 0 }
+    $timerHigh = ($TimerResult -and $TimerResult.Count -gt 0 -and ([double]$TimerResult.P99ExtraUs -ge 250.0 -or [double]$TimerResult.WorstExtraUs -ge 1000.0 -or $tOver1000 -ge 5))
+    $timerMinor = (-not $timerHigh -and $TimerResult -and $TimerResult.Count -gt 0 -and $tOver500 -ge 3)
+
+    if ($culprits.Count -eq 0 -and -not $timerHigh -and -not $timerMinor) {
+        if ($EtlResult -and $EtlResult.Ok) {
+            $drNote = if ($worstDr) {
+                "worst driver spike was $($worstDr.Driver) ($([math]::Round($worstDr.MaxUs, 1)) us $($worstDr.Kind), $totalDrOver500 > 500 us)"
+            } else {
+                "no driver spikes >= 250 us"
+            }
+            $tNote = if ($TimerResult -and $TimerResult.Count -gt 0) {
+                " and timer jitter is low (P99 = $([math]::Round([double]$TimerResult.P99ExtraUs, 1)) us)"
+            } else { "" }
+            & $addWrapped "   " "     " "Clean idle run: $drNote$tNote - well within normal gaming limits (< 250 us)."
+        } else {
+            & $addWrapped "   " "     " "Timer wake-up latency looks clean (per-driver kernel trace was unavailable)."
+        }
+        return ($out -join "`r`n")
+    }
+
+    if ($culprits.Count -eq 0 -and $EtlResult -and $EtlResult.Ok) {
+        $drNote = if ($worstDr) {
+            "worst spike was $($worstDr.Driver) ($([math]::Round($worstDr.MaxUs, 1)) us $($worstDr.Kind), $totalDrOver500 > 500 us)"
+        } else {
+            "no spikes >= 250 us"
+        }
+        & $addWrapped "   " "     " "Drivers look healthy: $drNote - well within normal gaming limits (< 250 us)."
+    }
+
+    if ($timerHigh) {
+        $tMsg = "Timer jitter elevated (P99 = {0:0.0} us, Worst = {1:0.2} ms) - close background apps or check power plan and any drivers below." -f [double]$TimerResult.P99ExtraUs, ([double]$TimerResult.WorstExtraUs / 1000.0)
+        & $addWrapped "   " "     " $tMsg
+    } elseif ($timerMinor) {
+        $tMsg = "Minor timer jitter: {0} wake-ups > 500 us (worst {1:0.2} ms), while 99% latency is low ({2:0.0} us) - usually an open background app or browser during the check." -f $tOver500, ([double]$TimerResult.WorstExtraUs / 1000.0), [double]$TimerResult.P99ExtraUs
+        & $addWrapped "   " "     " $tMsg
+    }
+
+    foreach ($c in $culprits) {
+        $hint = Get-DpcDriverHint -DriverName $c.Driver
+        $sev = if ($c.MaxUs -ge 1000.0) { "high >= 1000 us" } else { "elevated >= 250 us" }
+        & $addWrapped "   - " "       " ("{0} ({1:0.0} us {2}, {3}): {4}" -f $c.Driver, $c.MaxUs, $c.Kind, $sev, $hint.Label)
+        & $addWrapped "       " "       " $hint.Tip
+    }
+    return ($out -join "`r`n")
+}
+
+function Format-DpcBaselineComparison {
+    param($Baseline, $Current)
+    if (-not $Baseline -or -not $Current) { return "" }
+    $out = [System.Collections.Generic.List[string]]::new()
+    [void]$out.Add("7. COMPARISON VS SAVED BASELINE")
+    [void]$out.Add("   Baseline: $($Baseline.Timestamp)  |  $($Baseline.Seconds) s  |  GPU: $($Baseline.GpuSummary)")
+    [void]$out.Add("   Current:  $($Current.Timestamp)  |  $($Current.Seconds) s  |  GPU: $($Current.GpuSummary)")
+    if ([int]$Baseline.Seconds -ne [int]$Current.Seconds) {
+        [void]$out.Add("   Note: capture durations differ ($($Baseline.Seconds) s vs $($Current.Seconds) s) - use the same duration for apples-to-apples comparisons.")
+    }
+    [void]$out.Add(("   {0,-28} {1,12} {2,12}  {3}" -f "Metric", "Baseline", "Current", "Change"))
+
+    $fmtChange = {
+        param([double]$B, [double]$C, [string]$Unit, [double]$Deadband, [bool]$IsInt = $false)
+        $diff = $C - $B
+        $absDiff = [Math]::Abs($diff)
+        $pct = if ($B -gt 0.0) { ($diff / $B) * 100.0 } else { 0.0 }
+        $tag = if ($absDiff -le $Deadband -or ($B -gt 0.0 -and [Math]::Abs($pct) -lt 5.0)) { "~same" }
+               elseif ($diff -lt 0.0) { "better" }
+               else { "worse" }
+        $sign = if ($diff -ge 0.0) { "+" } else { "" }
+        $dNum = if ($IsInt) { "{0}{1:0}{2}" -f $sign, $diff, $Unit } else { "{0}{1:0.0}{2}" -f $sign, $diff, $Unit }
+        if ($B -gt 0.0 -and $tag -ne "~same") {
+            return ("{0} ({1}{2:0}%, {3})" -f $dNum, $sign, $pct, $tag)
+        }
+        return ("{0} ({1})" -f $dNum, $tag)
+    }
+
+    if ($Baseline.Timer -and $Current.Timer) {
+        $bt = $Baseline.Timer; $ct = $Current.Timer
+        [void]$out.Add(("   {0,-28} {1,9:0.0} us {2,9:0.0} us  {3}" -f "Timer wake-up P99", [double]$bt.P99ExtraUs, [double]$ct.P99ExtraUs, (& $fmtChange ([double]$bt.P99ExtraUs) ([double]$ct.P99ExtraUs) " us" 5.0 $false)))
+        [void]$out.Add(("   {0,-28} {1,9:0.0} us {2,9:0.0} us  {3}" -f "Timer wake-up P99.9", [double]$bt.P999ExtraUs, [double]$ct.P999ExtraUs, (& $fmtChange ([double]$bt.P999ExtraUs) ([double]$ct.P999ExtraUs) " us" 10.0 $false)))
+        [void]$out.Add(("   {0,-28} {1,9:0.0} us {2,9:0.0} us  {3}" -f "Timer wake-up Worst", [double]$bt.WorstExtraUs, [double]$ct.WorstExtraUs, (& $fmtChange ([double]$bt.WorstExtraUs) ([double]$ct.WorstExtraUs) " us" 25.0 $false)))
+        [void]$out.Add(("   {0,-28} {1,12} {2,12}  {3}" -f "Timer delays > 500 us", [int]$bt.Over500, [int]$ct.Over500, (& $fmtChange ([double]$bt.Over500) ([double]$ct.Over500) "" 1.0 $true)))
+    }
+    if ($Baseline.WorstSpike -and $Current.WorstSpike) {
+        $bw = $Baseline.WorstSpike; $cw = $Current.WorstSpike
+        $chg = & $fmtChange ([double]$bw.Us) ([double]$cw.Us) " us" 15.0 $false
+        [void]$out.Add(("   {0,-28} {1,9:0.0} us {2,9:0.0} us  {3} [{4} -> {5}]" -f "Worst single spike", [double]$bw.Us, [double]$cw.Us, $chg, $bw.Driver, $cw.Driver))
+    }
+
+    $bDpcMap = @{}; foreach ($d in @($Baseline.DriversDpc)) { if ($d -and $d.Driver) { $bDpcMap["$($d.Driver)".ToLowerInvariant()] = $d } }
+    $cDpcMap = @{}; foreach ($d in @($Current.DriversDpc))  { if ($d -and $d.Driver) { $cDpcMap["$($d.Driver)".ToLowerInvariant()] = $d } }
+    $bIsrMap = @{}; foreach ($d in @($Baseline.DriversIsr)) { if ($d -and $d.Driver) { $bIsrMap["$($d.Driver)".ToLowerInvariant()] = $d } }
+    $cIsrMap = @{}; foreach ($d in @($Current.DriversIsr))  { if ($d -and $d.Driver) { $cIsrMap["$($d.Driver)".ToLowerInvariant()] = $d } }
+
+    $watchDrivers = @("nvlddmkm.sys", "amdkmdag.sys", "amdkmdap.sys", "igdkmdn64.sys", "igdkmd64.sys", "igdkmdnd64.sys", "dxgkrnl.sys")
+    foreach ($wd in $watchDrivers) {
+        $lk = $wd.ToLowerInvariant()
+        $bd = $bDpcMap[$lk]; $cd = $cDpcMap[$lk]
+        if ($bd -or $cd) {
+            $bMax = if ($bd) { [double]$bd.MaxUs } else { 0.0 }
+            $cMax = if ($cd) { [double]$cd.MaxUs } else { 0.0 }
+            $bAvg = if ($bd) { [double]$bd.AvgUs } else { 0.0 }
+            $cAvg = if ($cd) { [double]$cd.AvgUs } else { 0.0 }
+            $bOv  = if ($bd) { [int]$bd.OverLimit } else { 0 }
+            $cOv  = if ($cd) { [int]$cd.OverLimit } else { 0 }
+            [void]$out.Add(("   {0,-28} {1,9:0.0} us {2,9:0.0} us  {3}" -f "$wd DPC Max", $bMax, $cMax, (& $fmtChange $bMax $cMax " us" 10.0 $false)))
+            [void]$out.Add(("   {0,-28} {1,9:0.0} us {2,9:0.0} us  {3}" -f "$wd DPC Avg", $bAvg, $cAvg, (& $fmtChange $bAvg $cAvg " us" 2.0 $false)))
+            if ($bOv -gt 0 -or $cOv -gt 0) {
+                [void]$out.Add(("   {0,-28} {1,12} {2,12}  {3}" -f "$wd DPC >100us", $bOv, $cOv, (& $fmtChange ([double]$bOv) ([double]$cOv) "" 1.0 $true)))
+            }
+        }
+        $bi = $bIsrMap[$lk]; $ci = $cIsrMap[$lk]
+        if ($bi -or $ci) {
+            $bIMax = if ($bi) { [double]$bi.MaxUs } else { 0.0 }
+            $cIMax = if ($ci) { [double]$ci.MaxUs } else { 0.0 }
+            if ($bIMax -gt 0.0 -or $cIMax -gt 0.0) {
+                [void]$out.Add(("   {0,-28} {1,9:0.0} us {2,9:0.0} us  {3}" -f "$wd ISR Max", $bIMax, $cIMax, (& $fmtChange $bIMax $cIMax " us" 5.0 $false)))
+            }
+        }
+    }
+    [void]$out.Add("   Note: compares kernel driver DPC/ISR latency and timer jitter only.")
+    [void]$out.Add("         User-mode GPU driver FPS / 1% low regressions still need an in-game benchmark (CapFrameX / PresentMon).")
+    return ($out -join "`r`n")
+}
+
+function Update-DpcBaselineUi {
+    $base = Get-SavedDpcBaseline
+    if ($TxtDpcBaselineInfo) {
+        if ($base) {
+            $drv = if ($base.ShortDriver -and $base.ShortDriver -ne "unknown") { "driver $($base.ShortDriver)" } else { "$($base.GpuSummary)" }
+            $TxtDpcBaselineInfo.Text = (Get-ZeroHookUiText 'Baseline saved: {0} ({1}, {2}s) - future runs compare against it') -f $drv, $base.Timestamp, $base.Seconds
+            $TxtDpcBaselineInfo.Foreground = (Get-CachedBrush "#4ADE80")
+        } else {
+            $TxtDpcBaselineInfo.Text = (Get-ZeroHookUiText "Baseline: none saved (run a check, then click 'Save as baseline' before changing drivers)")
+            $TxtDpcBaselineInfo.Foreground = (Get-CachedBrush "#9CA3AF")
+        }
+    }
+    if ($BtnDpcClearBaseline) { $BtnDpcClearBaseline.IsEnabled = ($null -ne $base) }
+}
+
+function Update-DpcReportDisplay {
+    $ctx = $Script:DpcCtx
+    if (-not $ctx -or -not $ctx.BaseReportText) { return }
+    $full = $ctx.BaseReportText
+    $base = Get-SavedDpcBaseline
+    if ($base -and $ctx.LastSnapshot -and "$($base.Timestamp)" -ne "$($ctx.LastSnapshot.Timestamp)") {
+        $cmp = Format-DpcBaselineComparison -Baseline $base -Current $ctx.LastSnapshot
+        if ($cmp) { $full = "$full`r`n`r`n$cmp" }
+    }
+    $ctx.ReportText = $full
+    if ($TxtDpcOutput) { $TxtDpcOutput.Text = $full }
+}
+
 function Stop-ActiveDpcTrace {
     param([bool]$SaveEtl = $false)
     if ($Script:DpcPollTimer) { try { $Script:DpcPollTimer.Stop() } catch { } }
@@ -33246,8 +34874,11 @@ function Complete-DpcLatencyCapture {
             $etlRes = [ZeroHook.DpcBench.ZhEtlDpcParser]::Parse($etlFile)
         }
 
+        $gpuInfo = Get-DpcGpuDriversInfo
+        $runStamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
         $lines = [System.Collections.Generic.List[string]]::new()
-        [void]$lines.Add("ZeroHook v$AppDisplayVersion - DPC & Interrupt Latency Report ($(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))")
+        [void]$lines.Add("ZeroHook v$AppDisplayVersion - DPC & Interrupt Latency Report ($runStamp)")
+        [void]$lines.Add("GPU: $($gpuInfo.Summary)")
         [void]$lines.Add("Duration: $($ctx.Seconds) s  |  Trace: $(if ($hadTrace) { $traceUsed } else { 'unavailable (timer + CPU counters only)' })")
         [void]$lines.Add("")
 
@@ -33321,14 +34952,20 @@ function Complete-DpcLatencyCapture {
             [void]$lines.Add("   $(if ($etlRes -and $etlRes.Error) { $etlRes.Error } else { 'Kernel trace did not start (requires administrator and a free NT Kernel Logger or WPR session).' })")
         }
 
-        $ctx.ReportText = ($lines -join "`r`n")
-        $TxtDpcOutput.Text = $ctx.ReportText
+        [void]$lines.Add("")
+        [void]$lines.Add((Format-DpcDiagnosisSummary -EtlResult $etlRes -TimerResult $tRes -CpuRows $cpuRows))
+
+        $ctx.BaseReportText = ($lines -join "`r`n")
+        $ctx.LastSnapshot = New-DpcSnapshotObject -Timestamp $runStamp -Seconds $ctx.Seconds -TraceTool $(if ($hadTrace) { $traceUsed } else { "none" }) -GpuInfo $gpuInfo -TimerResult $tRes -CpuRows $cpuRows -EtlResult $etlRes
+        Update-DpcBaselineUi
+        Update-DpcReportDisplay
         $BtnDpcCopy.IsEnabled = $true
         $BtnDpcSave.IsEnabled = $true
         if ($BtnDpcClear) { $BtnDpcClear.IsEnabled = $true }
-        $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Done. Click ''Copy report'' and paste it into any AI for an explanation.')
+        if ($BtnDpcSaveBaseline) { $BtnDpcSaveBaseline.IsEnabled = $true }
+        $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Done. Click ''Save as baseline'' before changing drivers, or ''Copy report'' to paste into any AI.')
         $TxtDpcStatus.Foreground = (Get-CachedBrush "#4ADE80")
-        Write-DiagnosticLog -Level "INFO" -Source "DIAG" -Message "DPC & Latency Check completed: duration=$($ctx.Seconds)s | trace=$(if ($traceUsed) { $traceUsed } else { 'none' }) | timer=$($TxtDpcCardTimer.Text) | worstDriver=$($TxtDpcCardDriver.Text) | busiestCpu=$($TxtDpcCardCpu.Text)"
+        Write-DiagnosticLog -Level "INFO" -Source "DIAG" -Message "DPC & Latency Check completed: duration=$($ctx.Seconds)s | gpu=$($gpuInfo.Summary) | trace=$(if ($traceUsed) { $traceUsed } else { 'none' }) | timer=$($TxtDpcCardTimer.Text) | worstDriver=$($TxtDpcCardDriver.Text) | busiestCpu=$($TxtDpcCardCpu.Text)"
     } catch {
         [void](Write-DiagnosticError -Source "DIAG" -Context "Complete DPC & Latency Check" -Target "DpcLatency" -ErrorRecord $_)
         $TxtDpcStatus.Text = $(if ((Get-ZeroHookUiCulture) -eq 'zh-CN') { (Get-ZeroHookUiText 'Failed: {0}') -f $_.Exception.Message } else { "Failed: $($_.Exception.Message)" })
@@ -33444,6 +35081,7 @@ function Initialize-DpcLatencyTab {
         [void]$CmbDpcSeconds.Items.Add($ci)
     }
     $CmbDpcSeconds.SelectedIndex = 0
+    Update-DpcBaselineUi
 
     $Script:DpcPollTimer = New-Object System.Windows.Threading.DispatcherTimer
     $Script:DpcPollTimer.Interval = [TimeSpan]::FromMilliseconds(200)
@@ -33484,6 +35122,7 @@ function Initialize-DpcLatencyTab {
         $BtnDpcCopy.IsEnabled = $false
         $BtnDpcSave.IsEnabled = $false
         if ($BtnDpcClear) { $BtnDpcClear.IsEnabled = $false }
+        if ($BtnDpcSaveBaseline) { $BtnDpcSaveBaseline.IsEnabled = $false }
         $TxtDpcCardTimer.Text = "..."; $TxtDpcCardDriver.Text = "..."; $TxtDpcCardCpu.Text = "..."
         $TxtDpcCardTimer.Foreground = Get-CachedBrush "#E4E4E7"
         $TxtDpcCardDriver.Foreground = Get-CachedBrush "#E4E4E7"
@@ -33529,7 +35168,9 @@ function Initialize-DpcLatencyTab {
         $BtnDpcClear.Add_Click({
             $ctx = $Script:DpcCtx
             if ($ctx.Running) { return }
+            $ctx.BaseReportText = ""
             $ctx.ReportText = ""
+            $ctx.LastSnapshot = $null
             $TxtDpcOutput.Text = $Script:DpcDefaultOutputText
             $TxtDpcCardTimer.Text = "-"; $TxtDpcCardDriver.Text = "-"; $TxtDpcCardCpu.Text = "-"
             $TxtDpcCardTimer.Foreground = (Get-CachedBrush "#FFFFFF")
@@ -33538,8 +35179,39 @@ function Initialize-DpcLatencyTab {
             $BtnDpcCopy.IsEnabled = $false
             $BtnDpcSave.IsEnabled = $false
             $BtnDpcClear.IsEnabled = $false
+            if ($BtnDpcSaveBaseline) { $BtnDpcSaveBaseline.IsEnabled = $false }
             $TxtDpcStatus.Text = $Script:DpcDefaultStatusText
             $TxtDpcStatus.Foreground = (Get-CachedBrush "#38BDF8")
+        })
+    }
+
+    if ($BtnDpcSaveBaseline) {
+        $BtnDpcSaveBaseline.Add_Click({
+            $ctx = $Script:DpcCtx
+            if ($ctx.Running -or -not $ctx.LastSnapshot) { return }
+            if (Save-DpcBaseline -Snapshot $ctx.LastSnapshot) {
+                Update-DpcBaselineUi
+                Update-DpcReportDisplay
+                $TxtDpcStatus.Text = "Saved baseline ($($ctx.LastSnapshot.GpuSummary)). Run a check after changing your driver to compare."
+                $TxtDpcStatus.Foreground = (Get-CachedBrush "#4ADE80")
+                Write-DiagnosticLog -Level "INFO" -Source "DIAG" -Message "Saved DPC baseline: gpu=$($ctx.LastSnapshot.GpuSummary) | duration=$($ctx.LastSnapshot.Seconds)s | ts=$($ctx.LastSnapshot.Timestamp)"
+            } else {
+                $TxtDpcStatus.Text = "Could not save DPC baseline."
+                $TxtDpcStatus.Foreground = (Get-CachedBrush "#F87171")
+            }
+        })
+    }
+
+    if ($BtnDpcClearBaseline) {
+        $BtnDpcClearBaseline.Add_Click({
+            $ctx = $Script:DpcCtx
+            if ($ctx.Running) { return }
+            [void](Remove-DpcBaseline)
+            Update-DpcBaselineUi
+            Update-DpcReportDisplay
+            $TxtDpcStatus.Text = "Saved DPC baseline cleared."
+            $TxtDpcStatus.Foreground = (Get-CachedBrush "#38BDF8")
+            Write-DiagnosticLog -Level "INFO" -Source "DIAG" -Message "Cleared saved DPC baseline."
         })
     }
 
@@ -33607,6 +35279,14 @@ function Get-MsiInterruptDevices {
     }
 
     $out = [System.Collections.Generic.List[object]]::new()
+    # Hardware MSI/MSI-X support map from SetupAPI DEVPKEY_PciDevice_InterruptSupport (bit 1 = MSI, bit 2 = MSI-X)
+    $intSupMap = New-Object 'System.Collections.Generic.Dictionary[string,uint32]' ([System.StringComparer]::OrdinalIgnoreCase)
+    try {
+        Ensure-DisplayRefreshNative
+        foreach ($si in @([ZeroHook.DisplayRefreshNative]::GetPciInterruptSupport())) {
+            if ($si -and $si.PnpDeviceId) { $intSupMap[$si.PnpDeviceId] = [uint32]$si.SupportMask }
+        }
+    } catch { }
     # Direct .NET registry walk (~13ms vs ~177ms with nested PowerShell Get-ChildItem)
     $pciKey = $null
     try {
@@ -33670,6 +35350,7 @@ function Get-MsiInterruptDevices {
                             }
                         } catch { } finally { if ($affSub) { $affSub.Dispose() } }
                         $polText = if ($null -ne $polVal -and $policyNames.ContainsKey([int]$polVal)) { $policyNames[[int]$polVal] } elseif ($null -ne $polVal) { "Policy $([int]$polVal)" } else { "Default (OS managed)" }
+                        $pinnedCores = @()
                         if ($maskBytes -is [byte[]] -and $maskBytes.Length -gt 0) {
                             $cores = [System.Collections.Generic.List[int]]::new()
                             for ($bi = 0; $bi -lt $maskBytes.Length; $bi++) {
@@ -33678,13 +35359,22 @@ function Get-MsiInterruptDevices {
                                     if (($bv -band (1 -shl $bit)) -ne 0) { [void]$cores.Add($bi * 8 + $bit) }
                                 }
                             }
-                            if ($cores.Count -gt 0) { $polText += " [CPU $($cores -join ', ')]" }
+                            if ($cores.Count -gt 0) {
+                                $pinnedCores = $cores.ToArray()
+                                $polText += " [CPU $($cores -join ', ')]"
+                            }
                         }
                         if ($null -ne $prioVal -and $prioNames.ContainsKey([int]$prioVal) -and [int]$prioVal -ne 0) {
                             $polText += " ($($prioNames[[int]$prioVal]) prio)"
                         }
+                        $hwMsiSup = $null
+                        $supMask = [uint32]0
+                        if ($intSupMap.TryGetValue($pnpId, [ref]$supMask)) {
+                            $hwMsiSup = (($supMask -band 6) -ne 0)
+                        }
                         [void]$out.Add([PSCustomObject]@{
                             Category = $cat; Name = $rawName; MsiOn = $msiOn; MsiText = $msiText; PolicyText = $polText; PnpId = $pnpId
+                            MsiSupportedByHw = $hwMsiSup; PinnedCores = $pinnedCores
                         })
                     } catch { } finally { if ($instKey) { $instKey.Dispose() } }
                 }
@@ -33695,13 +35385,52 @@ function Get-MsiInterruptDevices {
     return @($out.ToArray() | Sort-Object @{ Expression = { $catOrder[$_.Category] } }, Name)
 }
 
+function Get-MsiInterruptFindings {
+    param([object[]]$Devices)
+    $findings = [System.Collections.Generic.List[string]]::new()
+    $all = @($Devices | Where-Object { $_ })
+    $legacyCapable = @($all | Where-Object { (-not $_.MsiOn) -and ($_.MsiSupportedByHw -eq $true) })
+    if ($legacyCapable.Count -gt 0) {
+        $names = (@($legacyCapable | ForEach-Object { "$($_.Category): $($_.Name)" }) -join "; ")
+        [void]$findings.Add("$($legacyCapable.Count) device(s) use legacy Line IRQ even though hardware supports MSI/MSI-X ($names). Switching MSI-capable GPU, audio, NIC or USB controllers to MSI avoids shared IRQ stalls.")
+    } else {
+        $legacyAny = @($all | Where-Object { -not $_.MsiOn })
+        if ($legacyAny.Count -ge 2) {
+            [void]$findings.Add("$($legacyAny.Count) controllers use legacy Line IRQ, which can share interrupt lines and add DPC/ISR contention.")
+        }
+    }
+    $singleCoreGroups = @{}
+    foreach ($d in @($all | Where-Object { $_.Category -in @("GPU", "Network", "Storage", "USB") -and @($_.PinnedCores).Count -eq 1 })) {
+        $cKey = [int]$d.PinnedCores[0]
+        if (-not $singleCoreGroups.ContainsKey($cKey)) { $singleCoreGroups[$cKey] = [System.Collections.Generic.List[string]]::new() }
+        [void]$singleCoreGroups[$cKey].Add("$($d.Category) ($($d.Name))")
+    }
+    foreach ($cKey in ($singleCoreGroups.Keys | Sort-Object)) {
+        if ($singleCoreGroups[$cKey].Count -ge 2) {
+            [void]$findings.Add("Multiple high-bandwidth controllers are manually pinned to CPU ${cKey}: $($singleCoreGroups[$cKey] -join ', '). Spread GPU, NIC and USB interrupts across separate cores.")
+        }
+    }
+    return [PSCustomObject]@{
+        HasWarnings = ($findings.Count -gt 0)
+        Findings    = $findings.ToArray()
+        LegacyMsiCapableCount = $legacyCapable.Count
+    }
+}
+
 function Format-MsiInterruptText {
     param([object[]]$Devices)
     $lines = [System.Collections.Generic.List[string]]::new()
     [void]$lines.Add("ZeroHook v$AppDisplayVersion - MSI Mode & Interrupt Affinity (read-only)")
     [void]$lines.Add("")
+    $diag = Get-MsiInterruptFindings -Devices $Devices
+    if ($diag.HasWarnings) {
+        [void]$lines.Add("Findings:")
+        foreach ($f in $diag.Findings) { [void]$lines.Add("  - $f") }
+        [void]$lines.Add("")
+    }
     foreach ($d in @($Devices)) {
-        [void]$lines.Add(("  [{0,-7}] {1,-44} | {2,-18} | {3}" -f $d.Category, $d.Name, $d.MsiText, $d.PolicyText))
+        $hwNote = if ((-not $d.MsiOn) -and ($d.MsiSupportedByHw -eq $true)) { " [HW supports MSI]" } else { "" }
+        [void]$lines.Add(("  [{0,-7}] {1,-44} | {2,-18} | {3}{4}" -f $d.Category, $d.Name, $d.MsiText, $d.PolicyText, $hwNote))
     }
     return ($lines -join "`r`n")
 }
@@ -33756,6 +35485,47 @@ function Refresh-MsiAffinityTab {
         [void]$MsiPanel.Children.Add($empty)
         return
     }
+
+    # Read-only problem callout banner (surfaces MSI-capable legacy IRQ devices or single-core pinning conflicts)
+    $msiDiag = Get-MsiInterruptFindings -Devices $devs
+    $banner = New-Object System.Windows.Controls.Border
+    $banner.CornerRadius = [System.Windows.CornerRadius]::new(8)
+    $banner.BorderThickness = [System.Windows.Thickness]::new(1)
+    $banner.Padding = [System.Windows.Thickness]::new(12, 9, 12, 9)
+    $banner.Margin = [System.Windows.Thickness]::new(0, 0, 0, 10)
+    $bStack = New-Object System.Windows.Controls.StackPanel
+    if ($msiDiag.HasWarnings) {
+        $banner.Background = Get-CachedBrush "#2A2410"
+        $banner.BorderBrush = Get-CachedBrush "#854D0E"
+        $bHdr = New-Object System.Windows.Controls.TextBlock
+        $bHdr.Text = "WORTH CHECKING (READ-ONLY)"
+        $bHdr.FontSize = 11; $bHdr.FontWeight = [System.Windows.FontWeights]::Bold
+        $bHdr.Foreground = Get-CachedBrush "#FBBF24"
+        [void]$bStack.Children.Add($bHdr)
+        foreach ($fLine in $msiDiag.Findings) {
+            $ft = New-Object System.Windows.Controls.TextBlock
+            $ft.Text = "- $fLine"
+            $ft.FontSize = 12; $ft.Foreground = Get-CachedBrush "#FEF3C7"
+            $ft.TextWrapping = [System.Windows.TextWrapping]::Wrap
+            $ft.Margin = [System.Windows.Thickness]::new(0, 4, 0, 0)
+            [void]$bStack.Children.Add($ft)
+        }
+        $bFoot = New-Object System.Windows.Controls.TextBlock
+        $bFoot.Text = "PC Diagnostics is read-only - ZeroHook never modifies PCI interrupt settings."
+        $bFoot.FontSize = 11; $bFoot.Foreground = Get-CachedBrush "#D4D4D8"
+        $bFoot.Margin = [System.Windows.Thickness]::new(0, 5, 0, 0)
+        [void]$bStack.Children.Add($bFoot)
+    } else {
+        $banner.Background = Get-CachedBrush "#102A1E"
+        $banner.BorderBrush = Get-CachedBrush "#166534"
+        $bOk = New-Object System.Windows.Controls.TextBlock
+        $bOk.Text = "All MSI-capable GPU, network, storage, USB and audio controllers are using Message-Signaled Interrupts with no single-core affinity conflicts."
+        $bOk.FontSize = 12; $bOk.Foreground = Get-CachedBrush "#BBF7D0"
+        $bOk.TextWrapping = [System.Windows.TextWrapping]::Wrap
+        [void]$bStack.Children.Add($bOk)
+    }
+    $banner.Child = $bStack
+    [void]$MsiPanel.Children.Add($banner)
 
     # Column header row aligned to the cards via SharedSizeGroup
     $hdrGrid = New-Object System.Windows.Controls.Grid
@@ -34092,6 +35862,574 @@ function Invoke-ImportProfile {
     } catch {
         [void](Show-ZeroHookMessage -Title "Import Profile" -Kind Error -Heading "Could not import profile" -Text "$($_.Exception.Message)")
     }
+}
+
+# --- ON-DEMAND SHADER CACHE CLEANER ---
+# Safely scans and clears known GPU shader cache folders (never follows symlinks/junctions, never deletes root folders,
+# skips locked files gracefully, never touches game saves or config files).
+function Format-ByteSizeShort {
+    param([long]$Bytes)
+    if ($Bytes -ge 1073741824L) { return ("{0:0.00} GB" -f ($Bytes / 1073741824.0)) }
+    if ($Bytes -ge 1048576L)    { return ("{0:0.0} MB" -f ($Bytes / 1048576.0)) }
+    if ($Bytes -ge 1024L)       { return ("{0:0.0} KB" -f ($Bytes / 1024.0)) }
+    return "$Bytes B"
+}
+
+function Measure-SafeCacheFolder {
+    param([string]$RootPath)
+    $files = 0; $bytes = [long]0
+    if ([string]::IsNullOrWhiteSpace($RootPath) -or -not [System.IO.Directory]::Exists($RootPath)) {
+        return [PSCustomObject]@{ Exists = $false; FileCount = 0; TotalBytes = [long]0 }
+    }
+    if (Test-PathHasReparsePoint -Path $RootPath) {
+        return [PSCustomObject]@{ Exists = $false; FileCount = 0; TotalBytes = [long]0 }
+    }
+    $stack = New-Object 'System.Collections.Generic.Stack[string]'
+    $stack.Push($RootPath)
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        try {
+            foreach ($f in [System.IO.Directory]::EnumerateFiles($dir)) {
+                try {
+                    if (Test-IsReparsePoint -Path $f) { continue }
+                    $fi = New-Object System.IO.FileInfo($f)
+                    $files++
+                    $bytes += $fi.Length
+                } catch { }
+            }
+            foreach ($sub in [System.IO.Directory]::EnumerateDirectories($dir)) {
+                try {
+                    if (Test-IsReparsePoint -Path $sub) { continue }
+                    $stack.Push($sub)
+                } catch { }
+            }
+        } catch { }
+    }
+    return [PSCustomObject]@{ Exists = $true; FileCount = $files; TotalBytes = $bytes }
+}
+
+function Clear-SafeCacheFolder {
+    param([string]$RootPath)
+    $deleted = 0; $freed = [long]0; $skipped = 0
+    if ([string]::IsNullOrWhiteSpace($RootPath) -or -not [System.IO.Directory]::Exists($RootPath)) {
+        return [PSCustomObject]@{ DeletedFiles = 0; FreedBytes = [long]0; SkippedFiles = 0 }
+    }
+    if (Test-PathHasReparsePoint -Path $RootPath) {
+        return [PSCustomObject]@{ DeletedFiles = 0; FreedBytes = [long]0; SkippedFiles = 0 }
+    }
+    $stack = New-Object 'System.Collections.Generic.Stack[string]'
+    $subDirs = New-Object 'System.Collections.Generic.List[string]'
+    $stack.Push($RootPath)
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        try {
+            foreach ($f in [System.IO.Directory]::EnumerateFiles($dir)) {
+                try {
+                    if (Test-IsReparsePoint -Path $f) { $skipped++; continue }
+                    $fi = New-Object System.IO.FileInfo($f)
+                    $len = $fi.Length
+                    try {
+                        if (($fi.Attributes -band [System.IO.FileAttributes]::ReadOnly) -ne 0) {
+                            $fi.Attributes = ($fi.Attributes -band (-bnot [System.IO.FileAttributes]::ReadOnly))
+                        }
+                    } catch { }
+                    [System.IO.File]::Delete($f)
+                    $deleted++
+                    $freed += $len
+                } catch {
+                    $skipped++
+                }
+            }
+            foreach ($sub in [System.IO.Directory]::EnumerateDirectories($dir)) {
+                try {
+                    if (Test-IsReparsePoint -Path $sub) { continue }
+                    $stack.Push($sub)
+                    [void]$subDirs.Add($sub)
+                } catch { }
+            }
+        } catch { }
+    }
+    # Clean empty subdirectories bottom-up (never remove $RootPath itself)
+    for ($si = $subDirs.Count - 1; $si -ge 0; $si--) {
+        $sd = $subDirs[$si]
+        try {
+            if (-not (Test-IsReparsePoint -Path $sd)) {
+                $any = $false
+                foreach ($e in [System.IO.Directory]::EnumerateFileSystemEntries($sd)) { $any = $true; break }
+                if (-not $any) { [System.IO.Directory]::Delete($sd, $false) }
+            }
+        } catch { }
+    }
+    return [PSCustomObject]@{ DeletedFiles = $deleted; FreedBytes = $freed; SkippedFiles = $skipped }
+}
+
+function Get-ShaderCacheTargets {
+    param([string]$LocalApp = "", [string]$RoamingApp = "", [string]$ProgData = "", [string[]]$SteamRoots = $null)
+    $loc = if ($LocalApp) { $LocalApp } elseif ($UserLocalAppData) { $UserLocalAppData } else { $env:LOCALAPPDATA }
+    $roa = if ($RoamingApp) { $RoamingApp } elseif ($UserAppData) { $UserAppData } else { $env:APPDATA }
+    $pd  = if ($ProgData) { $ProgData } else { $env:ProgramData }
+
+    $steamCacheDirs = New-Object 'System.Collections.Generic.List[string]'
+    $seenSteam = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    if ($null -ne $SteamRoots) {
+        foreach ($sr in @($SteamRoots)) {
+            if (-not $sr) { continue }
+            $sc = Join-Path $sr "steamapps\shadercache"
+            if ([System.IO.Directory]::Exists($sc) -and $seenSteam.Add($sc)) { [void]$steamCacheDirs.Add($sc) }
+        }
+    } else {
+        try {
+            $sp = Get-RegistryStringValue -Path "HKLM:\SOFTWARE\Valve\Steam" -Names @("SteamPath", "InstallPath")
+            if (-not $sp) { $sp = Get-RegistryStringValue -Path "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam" -Names @("SteamPath", "InstallPath") }
+            if ($sp) {
+                $sRoot = Normalize-StorePath $sp
+                $libs = New-Object 'System.Collections.Generic.List[string]'
+                if ($sRoot) { [void]$libs.Add($sRoot) }
+                foreach ($lb in (Get-VdfLibraryPaths -VdfFilePath (Join-Path $sRoot "steamapps\libraryfolders.vdf"))) {
+                    if ($lb) { [void]$libs.Add($lb) }
+                }
+                foreach ($lb in $libs) {
+                    $sc = Join-Path $lb "steamapps\shadercache"
+                    if ([System.IO.Directory]::Exists($sc) -and $seenSteam.Add($sc)) { [void]$steamCacheDirs.Add($sc) }
+                }
+            }
+        } catch { }
+    }
+
+    $specs = @(
+        @{ Key = "D3DSCACHE"; Name = "DirectX Shader Cache (Windows)"; DefaultChecked = $true
+           Note = "Compiled DirectX 11/12 shaders cached by Windows. Rebuilds cleanly on next game launch."
+           Paths = @((Join-Path $loc "D3DSCache")) }
+        @{ Key = "NV_DXCACHE"; Name = "NVIDIA DXCache"; DefaultChecked = $true
+           Note = "NVIDIA DirectX shader cache. Safe to clear after driver updates or stuttering in DX12 games."
+           Paths = @((Join-Path $loc "NVIDIA\DXCache")) }
+        @{ Key = "NV_GLCACHE"; Name = "NVIDIA GLCache"; DefaultChecked = $true
+           Note = "NVIDIA OpenGL and Vulkan shader cache."
+           Paths = @((Join-Path $loc "NVIDIA\GLCache")) }
+        @{ Key = "NV_OTHER"; Name = "NVIDIA Compute & OptiX Cache"; DefaultChecked = $true
+           Note = "NVIDIA OptiX ray-tracing and CUDA/Compute compiled shader caches."
+           Paths = @((Join-Path $loc "NVIDIA\OptixCache"), (Join-Path $roa "NVIDIA\ComputeCache"), (Join-Path $pd "NVIDIA Corporation\NV_Cache")) }
+        @{ Key = "AMD_CACHE"; Name = "AMD Radeon Shader Cache"; DefaultChecked = $true
+           Note = "AMD DirectX, OpenGL and Vulkan shader caches (DxCache, DxcCache, GLCache, VkCache)."
+           Paths = @((Join-Path $loc "AMD\DxCache"), (Join-Path $loc "AMD\DxcCache"), (Join-Path $loc "AMD\GLCache"), (Join-Path $loc "AMD\VkCache")) }
+        @{ Key = "INTEL_CACHE"; Name = "Intel Graphics Shader Cache"; DefaultChecked = $true
+           Note = "Intel Arc / integrated graphics compiled shader cache."
+           Paths = @((Join-Path $loc "Intel\ShaderCache")) }
+        @{ Key = "STEAM_CACHE"; Name = "Steam Shader Pre-Caching (optional)"; DefaultChecked = $false
+           Note = "Unticked by default - Steam re-downloads pre-caches on next launch. Only tick if Steam shaders are corrupted."
+           Paths = $steamCacheDirs.ToArray() }
+    )
+
+    $results = [System.Collections.Generic.List[object]]::new()
+    foreach ($sp in $specs) {
+        $validPaths = New-Object 'System.Collections.Generic.List[string]'
+        $totFiles = 0; $totBytes = [long]0
+        foreach ($p in @($sp.Paths)) {
+            if ([string]::IsNullOrWhiteSpace($p)) { continue }
+            $m = Measure-SafeCacheFolder -RootPath $p
+            if ($m.Exists) {
+                [void]$validPaths.Add($p)
+                $totFiles += $m.FileCount
+                $totBytes += $m.TotalBytes
+            }
+        }
+        if ($validPaths.Count -eq 0) { continue }
+        [void]$results.Add([PSCustomObject]@{
+            Key            = $sp.Key
+            Name           = $sp.Name
+            Note           = $sp.Note
+            Paths          = $validPaths.ToArray()
+            DisplayPaths   = (@($validPaths | ForEach-Object { Hide-Username $_ }) -join "; ")
+            FileCount      = $totFiles
+            TotalBytes     = $totBytes
+            SizeText       = (Format-ByteSizeShort -Bytes $totBytes)
+            DefaultChecked = ([bool]$sp.DefaultChecked -and $totFiles -gt 0)
+        })
+    }
+    return $results.ToArray()
+}
+
+function Show-ShaderCacheCleanerWindow {
+    [xml]$scXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Shader Cache Cleaner - ZeroHook"
+        Width="680" Height="520" MinWidth="560" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#131316" Foreground="#E4E4E7" FontFamily="Segoe UI" UseLayoutRounding="True">
+    <Window.Resources>
+$ThemeResources
+    </Window.Resources>
+    <Grid Margin="20,16,20,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Shader Cache Cleaner" FontSize="18" FontWeight="Bold" Foreground="#FFFFFF"/>
+            <TextBlock Text="Safely clear stale GPU shader caches after driver updates or game stutters. Close games first; locked files in use are skipped automatically and game saves/configs are never touched."
+                       FontSize="12" Foreground="#A1A1AA" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
+        <Border Grid.Row="1" Background="#1C1C21" BorderBrush="#2C2C33" BorderThickness="1" CornerRadius="8" Padding="12">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ScListPanel"/>
+            </ScrollViewer>
+        </Border>
+        <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="BtnScRefresh" Content="Refresh" Height="32" Padding="14,0" Margin="0,0,8,0"/>
+                <Button x:Name="BtnScClean" Content="Clean Selected" Height="32" Padding="16,0" Margin="0,0,8,0"
+                        Background="#1D4ED8" BorderBrush="#2563EB" Foreground="#FFFFFF" FontWeight="SemiBold"/>
+                <Button x:Name="BtnScClose" Content="Close" Height="32" Padding="14,0" IsCancel="True"/>
+            </StackPanel>
+            <TextBlock x:Name="TxtScStatus" Text="Scanning shader caches..." FontSize="12" Foreground="#9CA3AF"
+                       VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+        </DockPanel>
+    </Grid>
+</Window>
+"@
+    Convert-ZeroHookUiXml $scXaml
+    $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $scXaml))
+    $win.Owner = $Window
+    Enable-DarkTitleBar $win
+    if ($ZeroHookLogo) { $win.Icon = $ZeroHookLogo }
+
+    $listPanel = $win.FindName("ScListPanel")
+    $txtStatus = $win.FindName("TxtScStatus")
+    $btnRefresh = $win.FindName("BtnScRefresh")
+    $btnClean = $win.FindName("BtnScClean")
+    $btnClose = $win.FindName("BtnScClose")
+    $rowChecks = [System.Collections.Generic.List[object]]::new()
+
+    $updateSelTotal = {
+        $selBytes = [long]0; $selFiles = 0; $selCnt = 0
+        foreach ($r in $rowChecks) {
+            if ($r.Check.IsChecked) { $selCnt++; $selBytes += [long]$r.Item.TotalBytes; $selFiles += [int]$r.Item.FileCount }
+        }
+        $btnClean.IsEnabled = ($selCnt -gt 0 -and $selFiles -gt 0)
+        if ($selCnt -eq 0) {
+            $txtStatus.Text = (Get-ZeroHookUiText "Select one or more caches to clear.")
+            $txtStatus.Foreground = Get-CachedBrush "#9CA3AF"
+        } else {
+            $txtStatus.Text = (Get-ZeroHookUiText 'Selected: {0} cache(s), {1} file(s) ({2}).') -f $selCnt, $selFiles, (Format-ByteSizeShort -Bytes $selBytes)
+            $txtStatus.Foreground = Get-CachedBrush "#38BDF8"
+        }
+    }
+
+    $populate = {
+        $listPanel.Children.Clear()
+        $rowChecks.Clear()
+        $targets = @(Get-ShaderCacheTargets)
+        if ($targets.Count -eq 0) {
+            $empty = New-Object System.Windows.Controls.TextBlock
+            $empty.Text = (Get-ZeroHookUiText "No DirectX, NVIDIA, AMD, Intel or Steam shader cache folders were found.")
+            $empty.Foreground = Get-CachedBrush "#A1A1AA"
+            $empty.Margin = [System.Windows.Thickness]::new(4, 8, 4, 8)
+            [void]$listPanel.Children.Add($empty)
+            $btnClean.IsEnabled = $false
+            $txtStatus.Text = (Get-ZeroHookUiText "Nothing to clean.")
+            return
+        }
+        foreach ($t in $targets) {
+            $card = New-Object System.Windows.Controls.Border
+            $card.Background = Get-CachedBrush "#16161A"
+            $card.BorderBrush = Get-CachedBrush "#2C2C33"
+            $card.BorderThickness = [System.Windows.Thickness]::new(1)
+            $card.CornerRadius = [System.Windows.CornerRadius]::new(6)
+            $card.Padding = [System.Windows.Thickness]::new(10, 8, 10, 8)
+            $card.Margin = [System.Windows.Thickness]::new(0, 0, 0, 8)
+            $st = New-Object System.Windows.Controls.StackPanel
+            $hdr = New-Object System.Windows.Controls.DockPanel
+            $sz = New-Object System.Windows.Controls.TextBlock
+            $sz.Text = (Get-ZeroHookUiText '{0} ({1} files)') -f $t.SizeText, $t.FileCount
+            $sz.FontSize = 12; $sz.FontWeight = [System.Windows.FontWeights]::SemiBold
+            $sz.Foreground = Get-CachedBrush $(if ($t.FileCount -gt 0) { "#38BDF8" } else { "#71717A" })
+            $sz.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+            [System.Windows.Controls.DockPanel]::SetDock($sz, [System.Windows.Controls.Dock]::Right)
+            [void]$hdr.Children.Add($sz)
+
+            $chk = New-Object System.Windows.Controls.CheckBox
+            $chk.Content = $t.Name
+            $chk.FontSize = 13; $chk.FontWeight = [System.Windows.FontWeights]::SemiBold
+            $chk.Foreground = Get-CachedBrush $(if ($t.FileCount -gt 0) { "#FFFFFF" } else { "#71717A" })
+            $chk.IsChecked = [bool]$t.DefaultChecked
+            $chk.IsEnabled = ($t.FileCount -gt 0)
+            $chk.Add_Click({ & $updateSelTotal })
+            [void]$hdr.Children.Add($chk)
+            [void]$st.Children.Add($hdr)
+
+            $nTxt = New-Object System.Windows.Controls.TextBlock
+            $nTxt.Text = $t.Note
+            $nTxt.FontSize = 11.5; $nTxt.Foreground = Get-CachedBrush "#A1A1AA"
+            $nTxt.TextWrapping = [System.Windows.TextWrapping]::Wrap
+            $nTxt.Margin = [System.Windows.Thickness]::new(24, 4, 0, 0)
+            [void]$st.Children.Add($nTxt)
+
+            $pTxt = New-Object System.Windows.Controls.TextBlock
+            $pTxt.Text = $t.DisplayPaths
+            $pTxt.FontFamily = New-Object System.Windows.Media.FontFamily("Consolas")
+            $pTxt.FontSize = 10.5; $pTxt.Foreground = Get-CachedBrush "#71717A"
+            $pTxt.TextWrapping = [System.Windows.TextWrapping]::Wrap
+            $pTxt.Margin = [System.Windows.Thickness]::new(24, 3, 0, 0)
+            [void]$st.Children.Add($pTxt)
+
+            $card.Child = $st
+            [void]$listPanel.Children.Add($card)
+            [void]$rowChecks.Add([PSCustomObject]@{ Check = $chk; Item = $t })
+        }
+        & $updateSelTotal
+    }
+
+    & $populate
+    $btnRefresh.Add_Click({ & $populate })
+    $btnClean.Add_Click({
+        $picked = @($rowChecks | Where-Object { $_.Check.IsChecked -and $_.Item.FileCount -gt 0 } | ForEach-Object { $_.Item })
+        if ($picked.Count -eq 0) { return }
+        $pickBytes = [long]0; foreach ($pk in $picked) { $pickBytes += [long]$pk.TotalBytes }
+        $pickNames = ($picked | ForEach-Object { "- $($_.Name) ($($_.SizeText))" }) -join "`n"
+        $ok = Show-ZeroHookMessage -Title "Shader Cache Cleaner - ZeroHook" -Kind Question `
+            -Heading ((Get-ZeroHookUiText 'Clear {0} shader cache(s) ({1})?') -f $picked.Count, (Format-ByteSizeShort -Bytes $pickBytes)) `
+            -Text ((Get-ZeroHookUiText "The following shader caches will be cleared:") + "`n`n$pickNames`n`n" + (Get-ZeroHookUiText "Games will rebuild shaders cleanly on their next launch. Locked files currently in use by Windows or drivers are skipped safely.")) `
+            -OkText "Clear caches" -CancelText "Cancel"
+        if (-not $ok) { return }
+
+        $totDel = 0; $totFreed = [long]0; $totSkip = 0
+        $cleanedLabels = @()
+        foreach ($pk in $picked) {
+            $cDel = 0; $cFreed = [long]0; $cSkip = 0
+            foreach ($p in @($pk.Paths)) {
+                $r = Clear-SafeCacheFolder -RootPath $p
+                $cDel += $r.DeletedFiles; $cFreed += $r.FreedBytes; $cSkip += $r.SkippedFiles
+            }
+            $totDel += $cDel; $totFreed += $cFreed; $totSkip += $cSkip
+            if ($cDel -gt 0) { $cleanedLabels += "$($pk.Name) ($(Format-ByteSizeShort -Bytes $cFreed))" }
+        }
+        & $populate
+        $freedTxt = Format-ByteSizeShort -Bytes $totFreed
+        $skipNote = if ($totSkip -gt 0) { (Get-ZeroHookUiText ', skipped {0} locked file(s)') -f $totSkip } else { "" }
+        $txtStatus.Text = (Get-ZeroHookUiText 'Cleared {0} file(s) ({1} freed{2}).') -f $totDel, $freedTxt, $skipNote
+        $txtStatus.Foreground = Get-CachedBrush "#4ADE80"
+        Write-DiagnosticLog -Level "INFO" -Source "CACHE" -Message "Shader Cache Cleaner: deleted $totDel file(s), freed $freedTxt$skipNote ($($cleanedLabels -join '; '))." -ForceTrim
+        if ($totDel -gt 0) {
+            Add-ChangeJournalLine "SHADER CACHE CLEANED: $totDel file(s), $freedTxt freed$skipNote ($($cleanedLabels -join '; '))"
+        }
+    })
+    $btnClose.Add_Click({ $win.Close() })
+    [void]$win.ShowDialog()
+}
+
+# --- IN-APP CHANGE HISTORY VIEWER ---
+# Reads zerohook-changes.log into structured, newest-first entries for filtering in-app.
+function Read-ChangeJournalEntries {
+    param([string]$Path = "")
+    if (-not $Path) { $Path = $ChangeJournalFile }
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
+    if (Test-IsReparsePoint -Path $Path) { return @() }
+    $out = [System.Collections.Generic.List[object]]::new()
+    try {
+        $rawLines = [System.IO.File]::ReadAllLines($Path)
+        for ($i = $rawLines.Length - 1; $i -ge 0; $i--) {
+            $ln = $rawLines[$i]
+            if ([string]::IsNullOrWhiteSpace($ln)) { continue }
+            $dateStr = ""; $timeStr = ""; $verStr = ""; $modeStr = ""; $detail = $ln
+            if ($ln -match '^\[(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})[^\]]*\]\s+\[([^\]]+)\]\s+\[([^\]]+)\]\s*(.*)$') {
+                $dateStr = $Matches[1]; $timeStr = $Matches[2]; $verStr = $Matches[3]
+                $modeStr = ($Matches[4] -split '\s+')[0]
+                $detail = Hide-Username $Matches[5]
+            } else {
+                $detail = Hide-Username $ln
+            }
+            $cat = if ($detail -match '(?i)^(SHADER CACHE|CACHE)') { "Cache" }
+                   elseif ($detail -match '(?i)^(DEFENDER|EXCLUDED GAME|REMOVED DEFENDER)') { "Defender" }
+                   elseif ($detail -match '(?i)^(AUTO-RUN|AUTORUN|SCHEDULED TASK|LAUNCHER REAPPLY)') { "Auto-Run" }
+                   elseif ($detail -match '(?i)^(EXCLUSION|EXCLUDED|REMOVED EXCLUSION)') { "Exclusions" }
+                   elseif ($detail -match '(?i)^(UPDATE|UPDATED)') { "Updates" }
+                   elseif ($detail -match '(?i)^(OPTION|SETTING|TWEAK|RGB PROTECTOR|GAME MODE|PROFILE|AFTERBURNER|GPU TWEAK|PRECISION|NV-UV)') { "Settings" }
+                   elseif ($detail -match '(?i)^(RESTORE|RESTORED|UNBLOCK)') { "Restore" }
+                   elseif ($detail -match '(?i)^(BLOCK|BLOCKED|RE-APPLIED|DISABLED)') { "Block" }
+                   else { "Other" }
+            [void]$out.Add([PSCustomObject]@{
+                Date = $dateStr; Time = $timeStr; Version = $verStr; Mode = $modeStr; Category = $cat; Detail = $detail
+            })
+        }
+    } catch { Write-DiagnosticSkip -Source "UI" -Context "Read change history" -Target $Path -ErrorRecord $_ }
+    return $out.ToArray()
+}
+
+function Show-ChangeHistoryWindow {
+    [xml]$chXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Change History - ZeroHook"
+        Width="820" Height="560" MinWidth="640" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#131316" Foreground="#E4E4E7" FontFamily="Segoe UI" UseLayoutRounding="True">
+    <Window.Resources>
+$ThemeResources
+    </Window.Resources>
+    <Grid Margin="20,16,20,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="Change History" FontSize="18" FontWeight="Bold" Foreground="#FFFFFF"/>
+            <TextBlock Text="Everything ZeroHook blocked, restored, updated or cleaned across GUI, Auto-Run and Launcher Reapply sessions (kept for 90 days in zerohook-changes.log)."
+                       FontSize="12" Foreground="#A1A1AA" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        </StackPanel>
+        <DockPanel Grid.Row="1" Margin="0,0,0,10" LastChildFill="False">
+            <Grid DockPanel.Dock="Left" Width="230" Margin="0,0,10,0">
+                <TextBox x:Name="TxtChSearch" Height="30" Padding="6,0" FontSize="12.5" VerticalContentAlignment="Center"/>
+                <TextBlock x:Name="TxtChSearchHint" Text="Search history..." FontSize="12" Foreground="#6B7280" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0,6,0"/>
+            </Grid>
+            <ComboBox x:Name="CmbChCat" DockPanel.Dock="Left" Width="140" Height="30"/>
+            <TextBlock x:Name="TxtChCount" DockPanel.Dock="Right" Text="" FontSize="12" Foreground="#9CA3AF" VerticalAlignment="Center"/>
+        </DockPanel>
+        <Border Grid.Row="2" Background="#1C1C21" BorderBrush="#2C2C33" BorderThickness="1" CornerRadius="8" Padding="8">
+            <RichTextBox x:Name="RtbChLog" Background="#101013" Foreground="#D4D4D8" BorderThickness="0"
+                         FontFamily="Consolas" FontSize="12" IsReadOnly="True"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="8">
+                <RichTextBox.Resources>
+                    <Style TargetType="{x:Type Paragraph}">
+                        <Setter Property="Margin" Value="0,1,0,1"/>
+                    </Style>
+                </RichTextBox.Resources>
+            </RichTextBox>
+        </Border>
+        <DockPanel Grid.Row="3" Margin="0,12,0,0" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="BtnChOpenRaw" Content="Open raw log" Height="32" Padding="12,0" Margin="0,0,8,0"/>
+                <Button x:Name="BtnChCopy" Content="Copy visible" Height="32" Padding="12,0" Margin="0,0,8,0" Foreground="#38BDF8"/>
+                <Button x:Name="BtnChRefresh" Content="Refresh" Height="32" Padding="12,0" Margin="0,0,8,0"/>
+                <Button x:Name="BtnChClose" Content="Close" Height="32" Padding="14,0" IsCancel="True"/>
+            </StackPanel>
+            <TextBlock x:Name="TxtChNote" Text="" FontSize="12" Foreground="#4ADE80" VerticalAlignment="Center"/>
+        </DockPanel>
+    </Grid>
+</Window>
+"@
+    Convert-ZeroHookUiXml $chXaml
+    $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $chXaml))
+    $win.Owner = $Window
+    Enable-DarkTitleBar $win
+    if ($ZeroHookLogo) { $win.Icon = $ZeroHookLogo }
+
+    $txtSearch = $win.FindName("TxtChSearch")
+    $txtHint   = $win.FindName("TxtChSearchHint")
+    $cmbCat    = $win.FindName("CmbChCat")
+    $txtCount  = $win.FindName("TxtChCount")
+    $rtb       = $win.FindName("RtbChLog")
+    $txtNote   = $win.FindName("TxtChNote")
+    $btnRaw    = $win.FindName("BtnChOpenRaw")
+    $btnCopy   = $win.FindName("BtnChCopy")
+    $btnRef    = $win.FindName("BtnChRefresh")
+    $btnClose  = $win.FindName("BtnChClose")
+
+    foreach ($cOpt in @("All categories", "Block", "Restore", "Settings", "Exclusions", "Defender", "Auto-Run", "Updates", "Cache", "Other")) {
+        [void]$cmbCat.Items.Add($cOpt)
+    }
+    $cmbCat.SelectedIndex = 0
+
+    $state = [PSCustomObject]@{ Entries = @(); VisibleLines = @() }
+    $renderCh = {
+        $rtb.Document.Blocks.Clear()
+        $q = "$($txtSearch.Text)".Trim().ToLowerInvariant()
+        $catSel = if ($cmbCat.SelectedItem) { [string]$cmbCat.SelectedItem } else { "All categories" }
+        $filtered = @($state.Entries | Where-Object {
+            ($catSel -eq "All categories" -or $_.Category -eq $catSel) -and
+            (-not $q -or $_.Detail.ToLowerInvariant().Contains($q) -or $_.Date.Contains($q) -or $_.Mode.ToLowerInvariant().Contains($q) -or $_.Category.ToLowerInvariant().Contains($q))
+        })
+        $maxShow = 800
+        $shown = if ($filtered.Count -gt $maxShow) { @($filtered | Select-Object -First $maxShow) } else { $filtered }
+        $txtCount.Text = if ($filtered.Count -gt $maxShow) { (Get-ZeroHookUiText 'Showing newest {0} of {1} matching ({2} total)') -f $maxShow, $filtered.Count, $state.Entries.Count } else { (Get-ZeroHookUiText '{0} of {1} entries') -f $filtered.Count, $state.Entries.Count }
+        $visPlain = [System.Collections.Generic.List[string]]::new()
+
+        if ($shown.Count -eq 0) {
+            $p = New-Object System.Windows.Documents.Paragraph
+            $r = New-Object System.Windows.Documents.Run($(if ($state.Entries.Count -eq 0) { "No changes recorded in zerohook-changes.log yet." } else { "No entries match your filter." }))
+            $r.Foreground = Get-CachedBrush "#A1A1AA"
+            [void]$p.Inlines.Add($r)
+            [void]$rtb.Document.Blocks.Add($p)
+            $state.VisibleLines = @()
+            return
+        }
+
+        $lastDate = ""
+        foreach ($en in $shown) {
+            if ($en.Date -and $en.Date -ne $lastDate) {
+                $lastDate = $en.Date
+                $hp = New-Object System.Windows.Documents.Paragraph
+                $hp.Margin = [System.Windows.Thickness]::new(0, 8, 0, 2)
+                $hr = New-Object System.Windows.Documents.Run("=== $lastDate ===")
+                $hr.FontWeight = [System.Windows.FontWeights]::Bold
+                $hr.Foreground = Get-CachedBrush "#38BDF8"
+                [void]$hp.Inlines.Add($hr)
+                [void]$rtb.Document.Blocks.Add($hp)
+                [void]$visPlain.Add("=== $lastDate ===")
+            }
+            $catBrush = switch ($en.Category) {
+                "Block"      { "#4ADE80" }
+                "Restore"    { "#F87171" }
+                "Exclusions" { "#FBBF24" }
+                "Auto-Run"   { "#FBBF24" }
+                "Cache"      { "#C084FC" }
+                "Defender"   { "#60A5FA" }
+                default      { "#38BDF8" }
+            }
+            $p = New-Object System.Windows.Documents.Paragraph
+            if ($en.Time) {
+                $rT = New-Object System.Windows.Documents.Run("$($en.Time) ")
+                $rT.Foreground = Get-CachedBrush "#71717A"
+                [void]$p.Inlines.Add($rT)
+            }
+            if ($en.Mode) {
+                $rM = New-Object System.Windows.Documents.Run("[$($en.Mode)] ")
+                $rM.Foreground = Get-CachedBrush "#9CA3AF"
+                [void]$p.Inlines.Add($rM)
+            }
+            $rC = New-Object System.Windows.Documents.Run("[$($en.Category.ToUpper())] ")
+            $rC.FontWeight = [System.Windows.FontWeights]::SemiBold
+            $rC.Foreground = Get-CachedBrush $catBrush
+            [void]$p.Inlines.Add($rC)
+            $rD = New-Object System.Windows.Documents.Run($en.Detail)
+            $rD.Foreground = Get-CachedBrush "#E4E4E7"
+            [void]$p.Inlines.Add($rD)
+            [void]$rtb.Document.Blocks.Add($p)
+            [void]$visPlain.Add("$($en.Time) [$($en.Mode)] [$($en.Category.ToUpper())] $($en.Detail)")
+        }
+        $state.VisibleLines = $visPlain.ToArray()
+    }
+
+    $loadAll = {
+        $state.Entries = @(Read-ChangeJournalEntries)
+        & $renderCh
+    }
+    & $loadAll
+
+    $txtSearch.Add_TextChanged({
+        $txtHint.Visibility = if ([string]::IsNullOrEmpty($txtSearch.Text)) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
+        & $renderCh
+    })
+    $cmbCat.Add_SelectionChanged({ & $renderCh })
+    $btnRef.Add_Click({ $txtNote.Text = ""; & $loadAll })
+    $btnCopy.Add_Click({
+        try {
+            [System.Windows.Clipboard]::SetText(($state.VisibleLines -join "`r`n"))
+            $txtNote.Text = (Get-ZeroHookUiText 'Copied {0} line(s).') -f $state.VisibleLines.Count
+        } catch { $txtNote.Text = "Could not copy." }
+    })
+    $btnRaw.Add_Click({
+        if (Test-Path -LiteralPath $ChangeJournalFile -PathType Leaf) {
+            try { Start-Process -FilePath "notepad.exe" -ArgumentList "`"$ChangeJournalFile`"" } catch { }
+        } else {
+            $txtNote.Text = (Get-ZeroHookUiText "No change log file yet.")
+        }
+    })
+    $btnClose.Add_Click({ $win.Close() })
+    [void]$win.ShowDialog()
 }
 
 function Show-ItemPicker {
@@ -34501,14 +36839,28 @@ function Show-SelectiveRestoreDialog {
     Start-UiProgress "Restoring..."
     try {
         Invoke-RestoreTargets -Targets $selected
-        $hasAutoRun = if ($Script:ScanData -and $Script:ScanData.ContainsKey("AutoRunTasks")) {
-            [bool](Get-AccountAutoRunTask -Tasks $Script:ScanData.AutoRunTasks)
+        $srTask = if ($Script:ScanData -and $Script:ScanData.ContainsKey("AutoRunTasks")) {
+            Get-AccountAutoRunTask -Tasks $Script:ScanData.AutoRunTasks
         } else {
-            [bool](Get-AccountAutoRunTask)
+            Get-AccountAutoRunTask
         }
-        if ($hasAutoRun) {
+        $hasAutoRun = [bool]$srTask
+        $srScope = Get-AutoRunScope
+        if ($srScope -eq "SelectedOnly") {
+            $remainingSel = @(Remove-AutoRunSelectedTargets -Targets $selected)
+            Update-AutoRunToggleButton -ExistingTask $srTask -Known
+            if ($hasAutoRun) {
+                if ($remainingSel.Count -gt 0) {
+                    $rWord = if ($selected.Count -eq 1) { "item" } else { "items" }
+                    $lWord = if ($remainingSel.Count -eq 1) { "item" } else { "items" }
+                    Add-Log -Badge "`n[AUTO-RUN UPDATED] " -Message "Removed $($selected.Count) restored $rWord from Auto-Run's selected list ($($remainingSel.Count) selected $lWord left). Auto-Run will not re-block $(if ($selected.Count -eq 1) { 'it' } else { 'them' }) at sign-in." -BadgeColor "Green" -MsgColor "Green" -NoScroll
+                } else {
+                    Add-Log -Badge "`n[AUTO-RUN UPDATED] " -Message "Removed the last item(s) from Auto-Run's selected list (0 selected items left). Auto-Run will leave everything alone until you block items again or switch Auto-Run to everything." -BadgeColor "Yellow" -MsgColor "Yellow" -NoScroll
+                }
+            }
+        } elseif ($hasAutoRun) {
             # After Block Overlay Hooks Only, Auto-Run blocks only the overlay hooks again (see AUTO-RUN SCOPE)
-            if ((Get-AutoRunScope) -ne "OverlaysOnly") {
+            if ($srScope -ne "OverlaysOnly") {
                 Add-Log -Badge "`n[IMPORTANT] " -Message "Auto-Run is ON: restored items are blocked again at the next sign-in unless you also add them to the Exclusions List." -BadgeColor "Yellow" -MsgColor "Yellow" -NoScroll
             } elseif (@($selected | Where-Object { Test-OverlayHooksTarget -Target $_ -RtssHooks $true }).Count) {
                 Add-Log -Badge "`n[IMPORTANT] " -Message "Auto-Run is ON: the overlay hooks you restored are blocked again at the next sign-in unless you also add them to the Exclusions List. Your last Block was Block Overlay Hooks Only, so it leaves the rest alone." -BadgeColor "Yellow" -MsgColor "Yellow" -NoScroll
@@ -34546,7 +36898,7 @@ function Show-SelectiveBlockDialog {
     $presets += @(Get-AppQuickSelectPresets -Verb "Block")
     $selected = Show-ItemPicker -Candidates $candidates -Presets $presets -ActiveOnly `
         -Title "Block Selected - ZeroHook" -Heading "Block selected items" `
-        -Description "Check the items you want to block, then click Block Selected. Only items that are still active are listed. Items on your Exclusions List aren't, and neither are the items of an option you haven't ticked: tick the option to block those." `
+        -Description "Check the items you want to block, then click Block Selected. Only items that are still active are listed. Items on your Exclusions List aren't, and neither are the items of an option you haven't ticked: tick the option to block those. If you turn Auto-Run on afterwards, ZeroHook lets you choose whether to keep only your blocked items or block everything." `
         -ConfirmLabel "Block Selected" -ConfirmColor "#15803D" -CheckedWord "selected to block"
 
     if ($null -eq $selected) {
@@ -34564,18 +36916,37 @@ function Show-SelectiveBlockDialog {
     Start-UiProgress "Blocking..."
     try {
         Invoke-BlockTargets -Targets $selected
-        # What Auto-Run re-applies is a whole Block (see AUTO-RUN SCOPE)
-        $overlaysOnly = ((Get-AutoRunScope) -eq "OverlaysOnly")
-        $hasAutoRun = if ($Script:ScanData -and $Script:ScanData.ContainsKey("AutoRunTasks")) {
-            [bool](Get-AccountAutoRunTask -Tasks $Script:ScanData.AutoRunTasks)
+        # Follow the user's current Auto-Run scope (see AUTO-RUN SCOPE)
+        $sbScope = Get-AutoRunScope
+        $sbTask = if ($Script:ScanData -and $Script:ScanData.ContainsKey("AutoRunTasks")) {
+            Get-AccountAutoRunTask -Tasks $Script:ScanData.AutoRunTasks
         } else {
-            [bool](Get-AccountAutoRunTask)
+            Get-AccountAutoRunTask
         }
-        if ($hasAutoRun) {
-            $autoRunMsg = if ($overlaysOnly) { "Your last Block was Block Overlay Hooks Only, so at the next sign-in it blocks only the overlay hooks again, all that aren't on your Exclusions List. Services, startup apps and tasks blocked here stay as they are until an app or update turns them back on." } else { "At the next sign-in it blocks everything that isn't on your Exclusions List, not only these." }
+        $hasAutoRun = [bool]$sbTask
+        if ($sbScope -eq "SelectedOnly") {
+            $updatedSel = @(Add-AutoRunSelectedTargets -Targets $selected)
+            Update-AutoRunToggleButton -ExistingTask $sbTask -Known
+            $aWord = if ($selected.Count -eq 1) { "item" } else { "items" }
+            $tWord = if ($updatedSel.Count -eq 1) { "item" } else { "items" }
+            if ($hasAutoRun) {
+                Add-Log -Badge "`n[AUTO-RUN UPDATED] " -Message "Added $($selected.Count) $aWord to Auto-Run's selected list ($($updatedSel.Count) selected $tWord total). Auto-Run will keep them blocked at sign-in and leave unselected items alone." -BadgeColor "Green" -MsgColor "Green" -NoScroll
+            } else {
+                Add-Log -Badge "`n[AUTO-RUN IS OFF] " -Message "Added $($selected.Count) $aWord to your selected list ($($updatedSel.Count) total), but Auto-Run is off so Steam and app updates can turn some of these back on. Click Auto-Run: OFF above to turn it on." -BadgeColor "Yellow" -MsgColor "Yellow" -NoScroll
+            }
+        } elseif ($hasAutoRun) {
+            $autoRunMsg = if ($sbScope -eq "OverlaysOnly") {
+                "Your last Block was Block Overlay Hooks Only, so at the next sign-in it blocks only the overlay hooks again, all that aren't on your Exclusions List. Services, startup apps and tasks blocked here stay as they are until an app or update turns them back on."
+            } else {
+                "At the next sign-in Auto-Run blocks everything that isn't on your Exclusions List, not only these. To have Auto-Run keep only your selected items instead, turn Auto-Run off and back on."
+            }
             Add-Log -Badge "`n[AUTO-RUN IS ON] " -Message $autoRunMsg -BadgeColor "Yellow" -MsgColor "Yellow" -NoScroll
         } else {
-            $autoRunMsg = if ($overlaysOnly) { "Steam and app updates can turn some of these back on, and nothing blocks them again by itself. Auto-Run would block the overlay hooks again, all that aren't on your Exclusions List, as your last Block was Block Overlay Hooks Only." } else { "Steam and app updates can turn some of these back on, and nothing blocks them again by itself. Auto-Run would, but it blocks everything that isn't on your Exclusions List, not only these." }
+            $autoRunMsg = if ($sbScope -eq "OverlaysOnly") {
+                "Steam and app updates can turn some of these back on, and nothing blocks them again by itself. Auto-Run would block the overlay hooks again, all that aren't on your Exclusions List, as your last Block was Block Overlay Hooks Only."
+            } else {
+                "Steam and app updates can turn some of these back on, and nothing blocks them again by itself. Click Auto-Run: OFF above to turn it on - ZeroHook will ask whether to keep only your blocked items or block everything except your Exclusions List."
+            }
             Add-Log -Badge "`n[AUTO-RUN IS OFF] " -Message $autoRunMsg -BadgeColor "Yellow" -MsgColor "Yellow" -NoScroll
         }
         Add-Log -Badge "`n=== SELECTIVE BLOCK COMPLETE ===" -BadgeColor "Cyan"
@@ -34752,7 +37123,15 @@ function Show-TaskStatus {
 
     if ($otherCount -gt 0) { & $line "Other accounts" $otherText }
     # What a run re-applies (see AUTO-RUN SCOPE)
-    $reapplies = if ((Get-AutoRunScope) -eq "OverlaysOnly") { "Only the overlay hooks, as your last Block was Block Overlay Hooks Only (Block Everything changes this)" } else { "Everything that isn't on your Exclusions List" }
+    $tsScope = Get-AutoRunScope
+    $reapplies = if ($tsScope -eq "OverlaysOnly") {
+        "Only the overlay hooks, as your last Block was Block Overlay Hooks Only (Block Everything changes this)"
+    } elseif ($tsScope -eq "SelectedOnly") {
+        $tsSelCount = @(Get-AutoRunSelectedKeys).Count
+        "Only your $tsSelCount selected item$(if ($tsSelCount -ne 1) { 's' }) (unselected items are left alone; Block Selected... / Restore Selected... update this list, Block Everything switches back to everything)"
+    } else {
+        "Everything that isn't on your Exclusions List"
+    }
     & $line "Re-applies" $reapplies
     & $line "Exclusions" "$(@(Get-SavedExclusions).Count) item(s) skipped by the task"
     & $line "Last AutoBlock" (Get-LastAutoBlockRun -MaxLines 1).Summary
@@ -34909,9 +37288,14 @@ function Get-DiscordHardwareAccelStatus {
 }
 
 function Render-PerAppSummary {
-    param([string]$AppFilter = "ALL APPS", [string]$CategoryFilter = "ALL", [switch]$ShowSteamTip, [switch]$KeepScroll)
+    param([string]$AppFilter = "ALL APPS", [string]$CategoryFilter = "ALL", [string]$SearchFilter = "", [switch]$ShowSteamTip, [switch]$KeepScroll)
     $D = $Script:ScanData
     if (-not $D -or $D.Count -eq 0) { return }
+    if (-not $PSBoundParameters.ContainsKey('SearchFilter') -and $TxtLogSearch) {
+        $SearchFilter = "$($TxtLogSearch.Text)".Trim()
+    } else {
+        $SearchFilter = "$SearchFilter".Trim()
+    }
     $Entries = [System.Collections.Generic.List[object]]::new()
     # One entry per item. State is the tag shown in the log; Level is Blocked, Active (still on),
     # Optional (kept because its opt-in setting is off) or Info (running process).
@@ -35054,6 +37438,18 @@ function Render-PerAppSummary {
 
     if ($AppFilter -ne "ALL APPS") { $Entries = @($Entries | Where-Object { $_.App -eq $AppFilter }) }
     else { $Entries = @($Entries.ToArray()) }
+    $searchActive = (-not [string]::IsNullOrWhiteSpace($SearchFilter))
+    if ($searchActive) {
+        $qLow = $SearchFilter.ToLowerInvariant()
+        $Entries = @($Entries | Where-Object {
+            ("$($_.App)".ToLowerInvariant().Contains($qLow)) -or
+            ("$($_.Kind)".ToLowerInvariant().Contains($qLow)) -or
+            ("$($_.Name)".ToLowerInvariant().Contains($qLow)) -or
+            ("$($_.Folder)".ToLowerInvariant().Contains($qLow)) -or
+            ("$($_.State)".ToLowerInvariant().Contains($qLow)) -or
+            ("$($_.Diag)".ToLowerInvariant().Contains($qLow))
+        })
+    }
 
     $CatLabel = switch ($CategoryFilter) {
         "DLLS"      { "OVERLAY & CAPTURE HOOKS" }
@@ -35064,13 +37460,14 @@ function Render-PerAppSummary {
         "LAUNCHERS" { "RUNNING APPS" }
         default     { "ALL ITEMS" }
     }
-    $HeaderTitle = "ACTIVITY & SCAN LOG - $AppFilter  [$CatLabel]"
+    $searchTag = if ($searchActive) { "  [SEARCH: '$SearchFilter' - $($Entries.Count) match$(if ($Entries.Count -ne 1) { 'es' })]" } else { "" }
+    $HeaderTitle = "ACTIVITY & SCAN LOG - $AppFilter  [$CatLabel]$searchTag"
     $TxtLogHeader.Text = $HeaderTitle
     $LogBox.Document.Blocks.Clear()
-    $render = [PSCustomObject]@{ AppFilter = $AppFilter; CategoryFilter = $CategoryFilter; Expanded = @{} }
+    $render = [PSCustomObject]@{ AppFilter = $AppFilter; CategoryFilter = $CategoryFilter; SearchFilter = $SearchFilter; Expanded = @{} }
     $Script:LastPerAppRender = $render
 
-    if ($CategoryFilter -eq "ALL" -and $AppFilter -eq "ALL APPS") {
+    if ($CategoryFilter -eq "ALL" -and $AppFilter -eq "ALL APPS" -and -not $searchActive) {
         # Auto-Run of the account ZeroHook works for; other accounts' are only counted (see AUTO-RUN TASKS)
         $TaskStatus = if ($D.Task) { "REGISTERED ($(Get-ScheduledTaskStateName $D.Task.State))" } else { "NOT REGISTERED" }
         $taskShown = if ($D.Task) { Hide-Username "$($D.Task.TaskName)" } else { $TaskName }
@@ -35081,8 +37478,9 @@ function Render-PerAppSummary {
     }
 
     if ($Entries.Count -eq 0) {
-        Add-Log -Message "`nNo matching items found for '$AppFilter' in [$CatLabel]." -MsgColor "Yellow" -NoScroll -NoDiag
-        if ($ShowSteamTip -or ($AppFilter -eq "STEAM")) { Add-SteamClientTipToLog -NoScroll -NoDiag }
+        $emptyMsg = if ($searchActive) { "`nNo items matching '$SearchFilter' found in $AppFilter [$CatLabel]." } else { "`nNo matching items found for '$AppFilter' in [$CatLabel]." }
+        Add-Log -Message $emptyMsg -MsgColor "Yellow" -NoScroll -NoDiag
+        if (-not $searchActive -and ($ShowSteamTip -or ($AppFilter -eq "STEAM"))) { Add-SteamClientTipToLog -NoScroll -NoDiag }
         if (-not $KeepScroll) { $LogBox.ScrollToEnd() }
         return
     }
@@ -35135,6 +37533,7 @@ function Render-PerAppSummary {
                   elseif ($rpn -match '(?i)^GPU Tweak III$') { "ASUS GPU Tweak III" }
                   elseif ($rpn -match '(?i)^PrecisionX_x64$') { "EVGA Precision X1" }
                   elseif ($rpn -match '(?i)^NV-UV-Play$') { "NV-UV Play" }
+                  elseif ($rpn -match '(?i)^SiliconTuner(Helper)?$') { "Silicon Tuner" }
                   elseif ($rpn -match '(?i)^HWiNFO(64|32)$') { "HWiNFO" }
                   elseif ($rpn -match '(?i)^HWMonitor$') { "HWMonitor" }
                   elseif ($rpn -match '(?i)^GPU-Z$') { "GPU-Z" }
@@ -35183,8 +37582,8 @@ function Render-PerAppSummary {
             if ($statusText) { $procText = " | $procText" } else { $statusText = "- $procText"; $statusColor = "Yellow"; $procText = "" }
         }
 
-        # Fully blocked apps start collapsed; a click on [+]/[-] is remembered for the session
-        $canToggle = ($AppFilter -eq "ALL APPS" -and ($blockable.Count + $optional.Count + $kept.Count) -gt 0)
+        # Fully blocked apps start collapsed; a click on [+]/[-] is remembered for the session (search auto-expands matches)
+        $canToggle = ($AppFilter -eq "ALL APPS" -and -not $searchActive -and ($blockable.Count + $optional.Count + $kept.Count) -gt 0)
         $expanded = if (-not $canToggle) { $true } elseif ($Script:LogAppExpanded.ContainsKey($Grp.Name)) { [bool]$Script:LogAppExpanded[$Grp.Name] } else { ($active.Count -gt 0) -or $rtssWarn }
         $render.Expanded[$Grp.Name] = $expanded
         $hint = if ($expanded) { "" } else { "  ($($items.Count) item$(if ($items.Count -ne 1) { 's' }) - click [+] to show)" }
@@ -35572,6 +37971,12 @@ function Render-PerAppSummary {
                 $nvAutoLink.Add_MouseLeftButtonDown($nvAutoClick)
                 [void]$LogBox.Document.Blocks.LastBlock.Inlines.Add($nvAutoLink)
             }
+            if (@($procNames | Where-Object { $_ -match '(?i)^SiliconTuner(Helper)?$' }).Count) {
+                if ($multiMonitorWarn) {
+                    Add-Log -Badge "  [WARN] " -Message "Multiple hardware monitors / GPU tools are running together ($multiMonitorText) - they contend on the same GPU/NVAPI sensor locks and can cause heavier 1% / 0.1% low hitches. Close the extra tool(s) before playing." -BadgeColor "Yellow" -MsgColor "Yellow" -NoScroll -NoDiag
+                }
+                Add-Log -Badge "  [TIP] " -Message "Silicon Tuner is running (GPU V/F curve optimizer). Once you apply your curve or export it to MSI Afterburner, close Silicon Tuner (and SiliconTunerHelper) before playing so it isn't polling GPU telemetry in the background." -BadgeColor "Cyan" -MsgColor "Muted" -NoScroll -NoDiag
+            }
             if (@($procNames | Where-Object { $_ -match '(?i)^(HWiNFO(64|32)|HWMonitor|GPU-Z|LibreHardwareMonitor|OpenHardwareMonitor|aida64)$' }).Count) {
                 if ($multiMonitorWarn) {
                     Add-Log -Badge "  [WARN] " -Message "Multiple hardware monitors are running together ($multiMonitorText) - they contend on the same GPU/SMBus sensor locks and cause heavier 1% / 0.1% low hitches. Close the extra monitor(s) before playing." -BadgeColor "Yellow" -MsgColor "Yellow" -NoScroll -NoDiag
@@ -35617,7 +38022,7 @@ $Script:ProgressYieldSw = [System.Diagnostics.Stopwatch]::StartNew()
 $ProgressLockedControls = @("BtnBlockAll", "BtnBlockOverlaysOnly", "BtnBlockSelected", "BtnCustomBlock", "BtnRestoreSelected", "BtnRestoreAll",
                             "BtnToggleTask", "BtnGameLaunchers", "BtnWindowsTweaks", "BtnRgbProtector", "BtnGameMode", "BtnControllers", "BtnOcGpuTools", "BtnRefresh",
                             "ChkBlockFossilize", "ChkBlockSteamWebHelper", "ChkBlockAiServices", "ChkBlockTelemetry", "ChkBlockWindows", "ChkBlockUpdaters", "ChkBlockBrowserAi", "ChkBlockPrivacy", "ChkBlockGameBarBg", "ChkBlockNvTelemetry", "ChkBlockDeepDvc", "ChkBlockAmdOverlay", "ChkBlockAmdSoftware", "ChkBlockAmdEvents", "ChkBlockBonjour", "ChkBlockOfficePush",
-                            "CmbAppFilter", "BtnQuickFilter", "BtnRunningApps", "BtnOverlayStatus", "BtnReapplyVulkan", "ChkDefRemoveOnRestore", "ChkDefFolderAlsoExes", "ChkStartMenu")
+                            "TxtLogSearch", "CmbAppFilter", "BtnQuickFilter", "BtnRunningApps", "BtnOverlayStatus", "BtnReapplyVulkan", "ChkDefRemoveOnRestore", "ChkDefFolderAlsoExes", "ChkStartMenu")
 
 $Script:ProgressLockedControlRefs = $null
 function Set-ProgressControlsEnabled {
@@ -36158,6 +38563,7 @@ function Set-RunningCardText {
                   elseif ($pn -match '(?i)^GPU Tweak III$') { "ASUS GPU Tweak III" }
                   elseif ($pn -match '(?i)^PrecisionX_x64$') { "EVGA Precision X1" }
                   elseif ($pn -match '(?i)^NV-UV-Play$') { "NV-UV Play" }
+                  elseif ($pn -match '(?i)^SiliconTuner(Helper)?$') { "Silicon Tuner" }
                   elseif ($pn -match '(?i)^HWiNFO(64|32)$') { "HWiNFO" }
                   elseif ($pn -match '(?i)^HWMonitor$') { "HWMonitor" }
                   elseif ($pn -match '(?i)^GPU-Z$') { "GPU-Z" }
@@ -38550,6 +40956,8 @@ $ThemeResources
     $nvStartup   = if ($nvInstalled) { Test-NvUvPlayStartupEnabled } else { $false }
     $mvInstalled = Test-MVoltInstalled
     $mvRunning   = @(Get-Process -Name "mVolt+" -ErrorAction SilentlyContinue).Count -gt 0
+    $stInstalled = Test-SiliconTunerInstalled
+    $stRunning   = @(Get-Process -Name "SiliconTuner", "SiliconTunerHelper" -ErrorAction SilentlyContinue).Count -gt 0
     $rmInstalled = Test-RyzenMasterInstalled
     $rmRunning   = @(Get-Process -Name "AMD Ryzen Master" -ErrorAction SilentlyContinue).Count -gt 0
     $xtuInstalled = Test-IntelXtuInstalled
@@ -38578,6 +40986,7 @@ $ThemeResources
     if ($pxRunning) { [void]$activeMonTools.Add("EVGA Precision X1") }
     if ($nvRunning) { [void]$activeMonTools.Add("NV-UV Play") }
     if ($mvRunning) { [void]$activeMonTools.Add("mVolt+") }
+    if ($stRunning) { [void]$activeMonTools.Add("Silicon Tuner") }
     foreach ($hn in $hwRunning) { [void]$activeMonTools.Add($hn) }
     $hasAutoRun = [bool](Get-AccountAutoRunTask)
 
@@ -38952,6 +41361,8 @@ $ThemeResources
            Desc = "Actively control case, AIO and GPU fans in software; ZeroHook never blocks or closes them. Disable unused GPU Power or drive S.M.A.R.T. sensors and avoid running another hardware monitor alongside them to minimize sensor polling." }
         @{ Name = "ThrottleStop"; Pill = "KEEP RUNNING"; Bg = "#422006"; Fg = "#FBBF24"; PillW = 98; Found = $tsInstalled; Running = $tsRunning
            Desc = "Lightweight CPU undervolt and power-limit tool meant to stay minimized in the tray so voltage offsets, PL1/PL2 limits and Speed Shift re-apply after Sleep/Hibernate or power-plan changes. ZeroHook leaves it untouched." }
+        @{ Name = "Silicon Tuner"; Pill = "CLOSE FOR GAMING"; Bg = "#27272A"; Fg = "#D4D4D8"; PillW = 124; Found = $stInstalled; Running = $stRunning
+           Desc = "Automated NVIDIA GPU V/F curve optimizer (Stressced Software). After applying a profile or exporting your curve to MSI Afterburner, close Silicon Tuner (and SiliconTunerHelper) before playing so live telemetry polling stays off; ZeroHook never blocks it." }
         @{ Name = "HWiNFO / HWMonitor / GPU-Z / AIDA64"; Pill = "CLOSE FOR GAMING"; Bg = "#27272A"; Fg = "#D4D4D8"; PillW = 124; Found = ($hwRunning.Count -gt 0); Running = ($hwRunning.Count -gt 0)
            Desc = "Best closed while playing, or disable GPU Power sensors and raise the polling interval (2000-5000 ms). If you keep HWiNFO64 open for safety alerts (such as GPU temperatures or 12V-2x6 per-pin current on supported cards), disable the sensors you don't need and set an alert threshold." }
     )
@@ -42520,12 +44931,14 @@ function Test-ZeroHookFirstLaunch {
 function Enable-AutoRunAfterBlock {
     param([ValidateSet("Everything", "OverlaysOnly")][string]$Scope = "Everything")
     $scopeBefore = Get-AutoRunScope
+    try { Clear-AutoRunSelectedKeys } catch { Write-DiagnosticSkip -Source "SETTINGS" -Context "Clear Auto-Run selected items" -Target $SettingsFile -ErrorRecord $_ }
     try { Set-AutoRunScope -Scope $Scope } catch { Write-DiagnosticSkip -Source "SETTINGS" -Context "Save what Auto-Run re-applies" -Target $SettingsFile -ErrorRecord $_ }
     $scopeNow = Get-AutoRunScope
     $overlaysOnly = ($scopeNow -eq "OverlaysOnly")
     $scopeChanged = ($scopeNow -ne $scopeBefore)
     if ($scopeChanged) {
-        Write-DiagnosticLog -Level "INFO" -Source "SETTINGS" -Message "Auto-Run re-applies $(if ($overlaysOnly) { 'only the overlay hooks (Block Overlay Hooks Only was used)' } else { 'everything (Block Everything was used)' }) from now on; before: $(if ($overlaysOnly) { 'everything' } else { 'only the overlay hooks' })."
+        $beforeLabel = switch ($scopeBefore) { "OverlaysOnly" { "only the overlay hooks" } "SelectedOnly" { "selected items only" } default { "everything" } }
+        Write-DiagnosticLog -Level "INFO" -Source "SETTINGS" -Message "Auto-Run re-applies $(if ($overlaysOnly) { 'only the overlay hooks (Block Overlay Hooks Only was used)' } else { 'everything (Block Everything was used)' }) from now on; before: $beforeLabel."
     }
     $Script:AutoRunChangedByBlock = $false
     $autoRunTasks = $null
@@ -42547,6 +44960,8 @@ function Enable-AutoRunAfterBlock {
             Update-AutoRunToggleButton -ExistingTask $existingTask -Known
             $scopeMsg = if ($overlaysOnly) {
                 "From your next sign-in, Auto-Run re-applies only the overlay hooks, like Block Overlay Hooks Only, and leaves services, startup apps and tasks as they are. Block Everything makes it re-apply everything again."
+            } elseif ($scopeBefore -eq "SelectedOnly") {
+                "From your next sign-in, Auto-Run re-applies everything again, like Block Everything, instead of only your previously selected items."
             } else {
                 "From your next sign-in, Auto-Run re-applies everything again, like Block Everything, not only the overlay hooks."
             }
@@ -42751,6 +45166,8 @@ function Invoke-RestoreEverything {
             $errCtx = Write-DiagnosticError -Source "RESTORE" -Context "Remove launcher relaunch task" -Target $LauncherReapplyTaskName -ErrorRecord $_
             Add-Log -Badge "[FAILED TASK] " -Message "Could not remove '$LauncherReapplyTaskName': $errCtx" -BadgeColor "Red" -MsgColor "Red" -NoScroll -NoDiag
         }
+        try { Clear-AutoRunSelectedKeys } catch { Write-DiagnosticSkip -Source "SETTINGS" -Context "Clear Auto-Run selected items" -Target $SettingsFile -ErrorRecord $_ }
+        try { Set-AutoRunScope -Scope "Everything" } catch { Write-DiagnosticSkip -Source "SETTINGS" -Context "Reset Auto-Run scope" -Target $SettingsFile -ErrorRecord $_ }
 
         # What ZeroHook blocked goes back the way the undo record has it; with the box ticked, what was already off is switched on too
         Set-UiProgressWaiting "Restoring..."
@@ -43381,7 +45798,31 @@ function Invoke-ToggleTask {
         # The task's name for an error line: the one being removed, or the one a new task would get
         $taskShown = $TaskName
         if ($mine.Count -gt 0) {
-            Set-UiProgressWaiting -Text "Turning Auto-Run off..."
+            $otherCount = $autoRunTasks.Count - $mine.Count
+            $curScopeOff = Get-AutoRunScope
+            $selCountOff = if ($curScopeOff -eq "SelectedOnly") { @(Get-AutoRunSelectedKeys).Count } else { 0 }
+            $lrInfoOff = if ($otherCount -eq 0) { Get-LauncherReapplyDiagInfo -SkipAudit } else { $null }
+            $hasLrOff = ($otherCount -eq 0) -and $lrInfoOff -and ($lrInfoOff.State -ne "NotRegistered") -and ($lrInfoOff.State -ne "QueryFailed")
+            $lrWatchOff = if ($hasLrOff) { [string]$lrInfoOff.WatchText } else { "" }
+            $rgbOff = [bool](Get-RgbProtectorEnabled)
+            $ocNamesOff = @()
+            if (Get-CloseAfterburnerAtStartup) { $ocNamesOff += "MSI Afterburner" }
+            if (Get-CloseGpuTweakAtStartup)    { $ocNamesOff += "ASUS GPU Tweak III" }
+            if (Get-ClosePrecisionX1AtStartup) { $ocNamesOff += "EVGA Precision X1" }
+            if (Get-CloseNvUvPlayAtStartup)    { $ocNamesOff += "NV-UV Play" }
+            $autoUpdOff = [bool](Get-AutoInstallUpdates)
+            $warnOffText = Build-AutoRunOffWarningText -Scope $curScopeOff -SelectedCount $selCountOff `
+                -HasLauncherReapply $hasLrOff -LauncherWatchText $lrWatchOff -RgbProtectorOn $rgbOff `
+                -OcAutoCloseNames $ocNamesOff -AutoInstallUpdatesOn $autoUpdOff -OtherAccountCount $otherCount
+            Stop-UiProgress
+            $confirmOff = Show-ZeroHookMessage -Title "Turn Auto-Run OFF - ZeroHook" -Kind Warning `
+                -Heading "Turn Auto-Run off?" -Text $warnOffText `
+                -OkText "Turn Auto-Run OFF" -CancelText "Keep Auto-Run ON" -DefaultCancel
+            if (-not $confirmOff) {
+                Write-DiagnosticLog -Level "DEBUG" -Source "TASK" -Message "User kept Auto-Run ON from turn-off confirmation dialog."
+                return
+            }
+            Start-UiProgress -Text "Turning Auto-Run off..."
             try {
                 $removedNames = @()
                 foreach ($t in $mine) {
@@ -43396,7 +45837,6 @@ function Invoke-ToggleTask {
                 foreach ($removedName in $removedNames) {
                     Add-Log -Badge "[REMOVED] " -Message "Scheduled task '$(Hide-Username $removedName)' deleted." -BadgeColor "Yellow"
                 }
-                $otherCount = $autoRunTasks.Count - $mine.Count
                 if ($otherCount -eq 0) {
                     try {
                         if (Unregister-LauncherReapplyTask) {
@@ -43415,18 +45855,79 @@ function Invoke-ToggleTask {
                 Add-Log -Badge "[ERROR] " -Message "Could not remove scheduled task '$(Hide-Username $taskShown)': $errCtx" -BadgeColor "Red" -MsgColor "Red" -NoDiag
             }
         } else {
-            Set-UiProgressWaiting -Text "Turning Auto-Run on..."
+            Set-UiProgressWaiting -Text "Checking current blocks..."
+            $curScope = Get-AutoRunScope
+            $curTargets = @(Get-CachedBlockTargets -ExcludedIds @(Get-SavedExclusions))
+            $blockedByUs = @($curTargets | Where-Object { $_.IsBlocked -and -not $_.IsExcluded -and (Test-TargetChangedByZeroHook -Target $_) })
+            $stillActive = @($curTargets | Where-Object { -not $_.IsBlocked -and -not $_.IsExcluded })
+            $keepTargets = @($blockedByUs)
+            $otherActive = @($stillActive)
+            if ($curScope -eq "SelectedOnly") {
+                # Preserve previously-selected items that an app update unblocked while Auto-Run was off
+                # (items restored via Restore Selected... were already removed from AutoRunSelectedIds).
+                $savedSelSet = if (@(Get-AutoRunSelectedKeys).Count -gt 0) { New-AutoRunSelectedKeySet } else { $null }
+                if ($savedSelSet -and $savedSelSet.Count -gt 0) {
+                    $reopenedSel = @($stillActive | Where-Object { Test-ItemInAutoRunSelection -Id $_.Id -SelectedKeySet $savedSelSet })
+                    $keepTargets = @($blockedByUs) + @($reopenedSel)
+                    $otherActive = @($stillActive | Where-Object { -not (Test-ItemInAutoRunSelection -Id $_.Id -SelectedKeySet $savedSelSet) })
+                }
+            }
+            if ($curScope -ne "OverlaysOnly" -and $otherActive.Count -gt 0) {
+                Stop-UiProgress
+                if ($keepTargets.Count -gt 0) {
+                    $scopeChoice = Show-AutoRunScopeDialog -BlockedCount $keepTargets.Count -ActiveCount $otherActive.Count
+                    if ($scopeChoice -eq "Cancel") {
+                        Write-DiagnosticLog -Level "DEBUG" -Source "TASK" -Message "User cancelled turning Auto-Run on from scope choice dialog."
+                        return
+                    }
+                    if ($scopeChoice -eq "SelectedOnly") {
+                        $selIds = @($keepTargets | ForEach-Object { [string]$_.Id })
+                        [void](Set-AutoRunSelectedKeys -Keys $selIds)
+                        Set-AutoRunScope -Scope "SelectedOnly"
+                        Write-DiagnosticLog -Level "INFO" -Source "SETTINGS" -Message "Auto-Run scope set to SelectedOnly ($($selIds.Count) blocked item(s) saved; $($otherActive.Count) active item(s) left alone)."
+                    } else {
+                        Clear-AutoRunSelectedKeys
+                        Set-AutoRunScope -Scope "Everything"
+                        Write-DiagnosticLog -Level "INFO" -Source "SETTINGS" -Message "Auto-Run scope set to Everything from scope choice dialog ($($keepTargets.Count) blocked, $($otherActive.Count) active)."
+                    }
+                } else {
+                    $aWord = if ($otherActive.Count -eq 1) { "item" } else { "items" }
+                    $okAnyway = Show-ZeroHookMessage -Title "Turn Auto-Run ON - ZeroHook" -Kind Warning -Heading "Nothing is blocked yet" `
+                        -Text "You haven't blocked any items yet, and there are $($otherActive.Count) active $aWord under your ticked options.`n`nTurning Auto-Run ON now will block all $($otherActive.Count) of them (except items on your Exclusions List) at your next sign-in.`n`nIf you only want to block specific items, click Cancel, use Block Selected... first, and then turn Auto-Run ON." `
+                        -OkText "Turn Auto-Run ON anyway" -CancelText "Cancel"
+                    if (-not $okAnyway) {
+                        Write-DiagnosticLog -Level "DEBUG" -Source "TASK" -Message "User cancelled turning Auto-Run on with 0 items blocked."
+                        return
+                    }
+                    if ($curScope -eq "SelectedOnly") {
+                        Clear-AutoRunSelectedKeys
+                        Set-AutoRunScope -Scope "Everything"
+                    }
+                }
+                Start-UiProgress -Text "Turning Auto-Run on..."
+            } else {
+                Set-UiProgressWaiting -Text "Turning Auto-Run on..."
+            }
             try {
                 $taskShown = Get-AutoRunTaskNameFor -Sid $accountSid -Tasks $autoRunTasks
                 $targetPath = Register-AutoBlockTask -Tasks $autoRunTasks
                 try { Set-AutoRunOffByUser -Off $false } catch { Write-DiagnosticSkip -Source "SETTINGS" -Context "Save Auto-Run choice" -Target $SettingsFile -ErrorRecord $_ }
+                $nowScope = Get-AutoRunScope
                 Clear-Log "ACTIVITY LOG - STARTUP TASK CREATED"
-                Add-Log -Badge "[CREATED] " -Message "Scheduled task '$(Hide-Username "$Script:LastAutoRunTaskName")' will re-apply your blocks 60 s after each sign-in (respects the Exclusions List)." -BadgeColor "Green"
+                if ($nowScope -eq "SelectedOnly") {
+                    $selCountNow = @(Get-AutoRunSelectedKeys).Count
+                    $sWord = if ($selCountNow -eq 1) { "item" } else { "items" }
+                    Add-Log -Badge "[CREATED] " -Message "Scheduled task '$(Hide-Username "$Script:LastAutoRunTaskName")' will re-apply only your $selCountNow selected $sWord 60 s after each sign-in (respects the Exclusions List)." -BadgeColor "Green"
+                    Add-Log -Badge "[SELECTED ITEMS ONLY] " -Message "Unselected items stay untouched. Block Selected... and Restore Selected... update this list automatically; Block Everything switches Auto-Run back to everything." -BadgeColor "Cyan"
+                } else {
+                    Add-Log -Badge "[CREATED] " -Message "Scheduled task '$(Hide-Username "$Script:LastAutoRunTaskName")' will re-apply your blocks 60 s after each sign-in (respects the Exclusions List)." -BadgeColor "Green"
+                }
                 if ($Script:LastLauncherReapplyRegistered) {
                     $lblText = if (@($Script:LastLauncherReapplyLabels).Count -gt 0) { ($Script:LastLauncherReapplyLabels -join ", ") } else { "Steam, Epic, GOG Galaxy, EA app, Ubisoft Connect and Discord" }
-                    Add-Log -Badge "[CREATED] " -Message "Scheduled task '$LauncherReapplyTaskName' will re-apply $lblText overlay and Vulkan layer blocks 20 s after they start." -BadgeColor "Green"
+                    $lrSuffix = if ($nowScope -eq "SelectedOnly") { " (selected items only)" } else { "" }
+                    Add-Log -Badge "[CREATED] " -Message "Scheduled task '$LauncherReapplyTaskName' will re-apply $lblText overlay and Vulkan layer blocks 20 s after they start$lrSuffix." -BadgeColor "Green"
                 }
-                if ((Get-AutoRunScope) -eq "OverlaysOnly") {
+                if ($nowScope -eq "OverlaysOnly") {
                     Add-Log -Badge "[OVERLAY HOOKS ONLY] " -Message "Your last Block was Block Overlay Hooks Only, so Auto-Run re-applies only the overlay hooks and leaves services, startup apps and tasks alone. Block Everything makes it re-apply everything." -BadgeColor "Cyan"
                 }
                 Add-Log -Badge "[TARGET] " -Message (Hide-Username $targetPath) -BadgeColor "Cyan"
@@ -43457,13 +45958,15 @@ function Invoke-ResetLogAndFilters {
     try {
         $Script:CurrentCategoryFilter = "ALL"
         $CmbAppFilter.SelectedIndex = 0
+        if ($TxtLogSearch) { $TxtLogSearch.Text = "" }
+        if ($TxtLogSearchHint) { $TxtLogSearchHint.Visibility = [System.Windows.Visibility]::Visible }
         # Also forget which apps were expanded or collapsed by hand
         $Script:LogAppExpanded.Clear()
     } finally {
         $Script:SuppressFilterEvent = $false
     }
     Write-DiagnosticLog -Level "DEBUG" -Source "UI" -Message "Reset log & filters to ALL APPS / ALL."
-    Render-PerAppSummary -AppFilter "ALL APPS" -CategoryFilter "ALL"
+    Render-PerAppSummary -AppFilter "ALL APPS" -CategoryFilter "ALL" -SearchFilter ""
 }
 
 # Runs a button or timer action and logs any failure with the action's name. PowerShell does not
@@ -43593,7 +46096,7 @@ $BtnDiagnostics.Add_Click({
     $PopDiagnostics.IsOpen = -not $PopDiagnostics.IsOpen
 })
 # Close the menu before these open a window or a folder (registered before their own handlers, so it runs first)
-foreach ($diagBtn in @($BtnDiagExportProfile, $BtnDiagImportProfile, $BtnSaveBugReport, $BtnOpenLogs)) {
+foreach ($diagBtn in @($BtnDiagExportProfile, $BtnDiagImportProfile, $BtnDiagShaderCache, $BtnDiagChangeHistory, $BtnSaveBugReport, $BtnOpenLogs)) {
     $diagBtn.Add_Click({ $PopDiagnostics.IsOpen = $false })
 }
 
@@ -43656,6 +46159,8 @@ $BtnAboutInfo.Add_Click({ Invoke-UiAction "Open guide" { Show-AboutInfoWindow } 
 $BtnFpsCost.Add_Click({ Invoke-UiAction "Open FPS cost" { Show-KeepCostInfoWindow -Owner $Window -PresentGroups @(Get-PresentKeepCostGroups) } })
 $BtnDiagExportProfile.Add_Click({ Invoke-UiAction "Export profile" { Invoke-ExportProfile } })
 $BtnDiagImportProfile.Add_Click({ Invoke-UiAction "Import profile" { Invoke-ImportProfile } })
+$BtnDiagShaderCache.Add_Click({ Invoke-UiAction "Open shader cache cleaner" { Show-ShaderCacheCleanerWindow } })
+$BtnDiagChangeHistory.Add_Click({ Invoke-UiAction "Open change history" { Show-ChangeHistoryWindow } })
 $BtnDiagTabHealth.Add_Click({ Invoke-UiAction "Show PC Health Check" -Quiet { Switch-PcDiagSubTab -SubTab "Health" } })
 $BtnDiagTabDpc.Add_Click({ Invoke-UiAction "Show DPC & Latency Check" -Quiet { Switch-PcDiagSubTab -SubTab "Dpc" } })
 $BtnDiagTabMsi.Add_Click({ Invoke-UiAction "Show MSI Mode & Interrupts" -Quiet { Switch-PcDiagSubTab -SubTab "Msi" } })
@@ -43809,6 +46314,25 @@ $CmbAppFilter.Add_SelectionChanged({
     $SelectedApp = if ($CmbAppFilter.SelectedItem) { [string]$CmbAppFilter.SelectedItem } else { "ALL APPS" }
     Render-PerAppSummary -AppFilter $SelectedApp -CategoryFilter $Script:CurrentCategoryFilter
 })
+
+$Script:LogSearchTimer = New-Object System.Windows.Threading.DispatcherTimer
+$Script:LogSearchTimer.Interval = [TimeSpan]::FromMilliseconds(120)
+$Script:LogSearchTimer.Add_Tick({
+    $Script:LogSearchTimer.Stop()
+    if ($Script:SuppressFilterEvent -or $Script:UiBusy) { return }
+    $SelectedApp = if ($CmbAppFilter.SelectedItem) { [string]$CmbAppFilter.SelectedItem } else { "ALL APPS" }
+    Render-PerAppSummary -AppFilter $SelectedApp -CategoryFilter $Script:CurrentCategoryFilter
+})
+if ($TxtLogSearch) {
+    $TxtLogSearch.Add_TextChanged({
+        if ($TxtLogSearchHint) {
+            $TxtLogSearchHint.Visibility = if ([string]::IsNullOrEmpty($TxtLogSearch.Text)) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
+        }
+        if ($Script:SuppressFilterEvent) { return }
+        $Script:LogSearchTimer.Stop()
+        $Script:LogSearchTimer.Start()
+    })
+}
 
 $BtnReloadProcs.Add_Click({
     Refresh-HookProcessList
