@@ -8647,6 +8647,1354 @@ function Get-ZeroHookUiText {
   {
     "en": "Nothing is deleted, so trying costs you nothing. Use Restore Selected to bring back just that item and add it to the Exclusions List, untick an option to put back what it changed, or Restore Everything to undo it all. A PlayStation or Switch controller that stopped working in a Steam game needs the Steam overlay: keep it with Exclusions List > Steam overlay.",
     "zh": "\u539f\u6709\u62e6\u622a\u8bbe\u8ba1\u4e0d\u5220\u9664\u88ab\u62e6\u622a\u7684\u7ec4\u4ef6\u3002\u4f7f\u7528\u6062\u590d\u9009\u4e2d\u9879\u6062\u590d\u5355\u9879\u5e76\u52a0\u5165\u6392\u9664\u540d\u5355\uff0c\u53d6\u6d88\u52fe\u9009\u4ee5\u6062\u590d\u5bf9\u5e94\u9009\u9879\uff0c\u6216\u4f7f\u7528\u5168\u90e8\u6062\u590d\u64a4\u9500\u3002\u82e5 PlayStation \u6216 Switch \u63a7\u5236\u5668\u5728 Steam \u6e38\u620f\u4e2d\u5931\u6548\uff0c\u53ef\u80fd\u9700\u8981\u4fdd\u7559 Steam \u8986\u76d6\u5c42\uff1a\u6392\u9664\u540d\u5355 > Steam \u8986\u76d6\u5c42\u3002"
+  },
+  {
+    "en": "ON",
+    "zh": "\u5f00\u542f"
+  },
+  {
+    "en": "OFF",
+    "zh": "\u5173\u95ed"
+  },
+  {
+    "en": "On",
+    "zh": "\u5f00\u542f"
+  },
+  {
+    "en": "Off",
+    "zh": "\u5173\u95ed"
+  },
+  {
+    "en": "Good",
+    "zh": "\u6b63\u5e38"
+  },
+  {
+    "en": "Unknown",
+    "zh": "\u672a\u77e5"
+  },
+  {
+    "en": "Enabled",
+    "zh": "\u5df2\u542f\u7528"
+  },
+  {
+    "en": "Disabled",
+    "zh": "\u5df2\u7981\u7528"
+  },
+  {
+    "en": "Info",
+    "zh": "\u4fe1\u606f"
+  },
+  {
+    "en": "Single-channel",
+    "zh": "\u5355\u901a\u9053"
+  },
+  {
+    "en": "Check XMP/EXPO",
+    "zh": "\u68c0\u67e5 XMP/EXPO"
+  },
+  {
+    "en": "RAM speed & channels",
+    "zh": "\u5185\u5b58\u901f\u5ea6\u4e0e\u901a\u9053"
+  },
+  {
+    "en": "RAM speed (XMP / EXPO)",
+    "zh": "\u5185\u5b58\u901f\u5ea6\uff08XMP / EXPO\uff09"
+  },
+  {
+    "en": "Monitor refresh rate",
+    "zh": "\u663e\u793a\u5668\u5237\u65b0\u7387"
+  },
+  {
+    "en": "Resizable BAR (ReBAR / SAM)",
+    "zh": "\u53ef\u8c03\u6574 BAR\uff08ReBAR / SAM\uff09"
+  },
+  {
+    "en": "GPU Scheduling (HAGS)",
+    "zh": "GPU \u786c\u4ef6\u52a0\u901f\u8c03\u5ea6\uff08HAGS\uff09"
+  },
+  {
+    "en": "Not supported",
+    "zh": "\u4e0d\u652f\u6301"
+  },
+  {
+    "en": "Default / Not set",
+    "zh": "\u9ed8\u8ba4 / \u672a\u8bbe\u7f6e"
+  },
+  {
+    "en": "Windowed games & VRR",
+    "zh": "\u7a97\u53e3\u6e38\u620f\u4e0e\u53ef\u53d8\u5237\u65b0\u7387"
+  },
+  {
+    "en": "Windowed opt. & VRR off",
+    "zh": "\u7a97\u53e3\u4f18\u5316\u53ca VRR \u5173\u95ed"
+  },
+  {
+    "en": "Windowed opt. OFF",
+    "zh": "\u7a97\u53e3\u4f18\u5316\u5173\u95ed"
+  },
+  {
+    "en": "Power Plan & USB/PCIe",
+    "zh": "\u7535\u6e90\u8ba1\u5212\u4e0e USB/PCIe"
+  },
+  {
+    "en": "Power saver",
+    "zh": "\u8282\u80fd\u6a21\u5f0f"
+  },
+  {
+    "en": "Sleep features on",
+    "zh": "\u8282\u80fd\u529f\u80fd\u5f00\u542f"
+  },
+  {
+    "en": "Windows Game Mode",
+    "zh": "Windows \u6e38\u620f\u6a21\u5f0f"
+  },
+  {
+    "en": "ON (Dual-CCD)",
+    "zh": "\u5f00\u542f\uff08\u53cc CCD\uff09"
+  },
+  {
+    "en": "Core isolation (VBS / HVCI)",
+    "zh": "\u6838\u5fc3\u9694\u79bb\uff08VBS / HVCI\uff09"
+  },
+  {
+    "en": "Configured on",
+    "zh": "\u5df2\u914d\u7f6e\u4e3a\u5f00\u542f"
+  },
+  {
+    "en": "Fault Tolerant Heap (FTH)",
+    "zh": "\u5bb9\u9519\u5806\uff08FTH\uff09"
+  },
+  {
+    "en": "Clean",
+    "zh": "\u6b63\u5e38"
+  },
+  {
+    "en": "Windows Error Reporting",
+    "zh": "Windows \u9519\u8bef\u62a5\u544a"
+  },
+  {
+    "en": "Normal",
+    "zh": "\u6b63\u5e38"
+  },
+  {
+    "en": "Windows page file",
+    "zh": "Windows \u5206\u9875\u6587\u4ef6"
+  },
+  {
+    "en": "System managed",
+    "zh": "\u7cfb\u7edf\u7ba1\u7406"
+  },
+  {
+    "en": "Active",
+    "zh": "\u751f\u6548"
+  },
+  {
+    "en": "Drive health (SMART)",
+    "zh": "\u78c1\u76d8\u5065\u5eb7\uff08SMART\uff09"
+  },
+  {
+    "en": "Check drive",
+    "zh": "\u68c0\u67e5\u78c1\u76d8"
+  },
+  {
+    "en": "All healthy",
+    "zh": "\u5168\u90e8\u6b63\u5e38"
+  },
+  {
+    "en": "Could not read physical memory sticks from SMBIOS.",
+    "zh": "\u65e0\u6cd5\u4ece SMBIOS \u8bfb\u53d6\u5185\u5b58\u6a21\u5757\u3002"
+  },
+  {
+    "en": "Some VMs and custom BIOS builds omit SMBIOS memory tables.",
+    "zh": "\u90e8\u5206\u865a\u62df\u673a\u53ca\u81ea\u5b9a\u4e49 BIOS \u4e0d\u63d0\u4f9b SMBIOS \u5185\u5b58\u8868\u3002"
+  },
+  {
+    "en": "Could not query Win32_PhysicalMemory.",
+    "zh": "\u65e0\u6cd5\u67e5\u8be2 Win32_PhysicalMemory\u3002"
+  },
+  {
+    "en": "Run ZeroHook as administrator on Windows to read SMBIOS memory speed.",
+    "zh": "\u4ee5\u7ba1\u7406\u5458\u8eab\u4efd\u8fd0\u884c ZeroHook \u4ee5\u8bfb\u53d6 SMBIOS \u5185\u5b58\u901f\u5ea6\u3002"
+  },
+  {
+    "en": "Memory speed and module layout look healthy.",
+    "zh": "\u5185\u5b58\u901f\u5ea6\u53ca\u6a21\u5757\u5e03\u5c40\u770b\u8d77\u6765\u6b63\u5e38\u3002"
+  },
+  {
+    "en": "Could not read display refresh rates.",
+    "zh": "\u65e0\u6cd5\u8bfb\u53d6\u663e\u793a\u5668\u5237\u65b0\u7387\u3002"
+  },
+  {
+    "en": "Check Settings > System > Display > Advanced display.",
+    "zh": "\u8bf7\u68c0\u67e5\u8bbe\u7f6e > \u7cfb\u7edf > \u663e\u793a > \u9ad8\u7ea7\u663e\u793a\u3002"
+  },
+  {
+    "en": "Above 4G Decoding and Resizable BAR / Smart Access Memory are active.",
+    "zh": "Above 4G Decoding \u53ca ReBAR / Smart Access Memory \u5df2\u542f\u7528\u3002"
+  },
+  {
+    "en": "No active PCI display adapter detected.",
+    "zh": "\u672a\u68c0\u6d4b\u5230\u6d3b\u52a8\u7684 PCI \u663e\u793a\u9002\u914d\u5668\u3002"
+  },
+  {
+    "en": "Could not read PCI memory ranges from Windows PnP.",
+    "zh": "\u65e0\u6cd5\u4ece Windows PnP \u8bfb\u53d6 PCI \u5185\u5b58\u8303\u56f4\u3002"
+  },
+  {
+    "en": "Hardware-Accelerated GPU Scheduling is supported by your GPU but currently off.",
+    "zh": "GPU \u652f\u6301\u786c\u4ef6\u52a0\u901f\u8c03\u5ea6\uff0c\u4f46\u5f53\u524d\u5df2\u5173\u95ed\u3002"
+  },
+  {
+    "en": "Your current GPU / driver does not advertise WDDM 2.7 Hardware-Accelerated GPU Scheduling.",
+    "zh": "\u5f53\u524d GPU \u6216\u9a71\u52a8\u672a\u62a5\u544a WDDM 2.7 \u786c\u4ef6\u52a0\u901f GPU \u8c03\u5ea6\u652f\u6301\u3002"
+  },
+  {
+    "en": "Older GPUs and drivers use classic software GPU scheduling.",
+    "zh": "\u8f83\u65e7\u7684 GPU \u548c\u9a71\u52a8\u4f7f\u7528\u4f20\u7edf\u8f6f\u4ef6 GPU \u8c03\u5ea6\u3002"
+  },
+  {
+    "en": "Hardware-Accelerated GPU Scheduling is enabled (HwSchMode = 2).",
+    "zh": "\u786c\u4ef6\u52a0\u901f GPU \u8c03\u5ea6\u5df2\u542f\u7528\uff08HwSchMode = 2\uff09\u3002"
+  },
+  {
+    "en": "Hardware-Accelerated GPU Scheduling is off (HwSchMode = 1).",
+    "zh": "\u786c\u4ef6\u52a0\u901f GPU \u8c03\u5ea6\u5df2\u5173\u95ed\uff08HwSchMode = 1\uff09\u3002"
+  },
+  {
+    "en": "HwSchMode registry value is not explicitly set (Windows uses its default for your GPU).",
+    "zh": "\u672a\u663e\u5f0f\u8bbe\u7f6e HwSchMode \u6ce8\u518c\u8868\u503c\uff08Windows \u4f7f\u7528\u8be5 GPU \u7684\u9ed8\u8ba4\u503c\uff09\u3002"
+  },
+  {
+    "en": "Check Settings > System > Display > Graphics > Default graphics settings.",
+    "zh": "\u8bf7\u68c0\u67e5\u8bbe\u7f6e > \u7cfb\u7edf > \u663e\u793a > \u56fe\u5f62 > \u9ed8\u8ba4\u56fe\u5f62\u8bbe\u7f6e\u3002"
+  },
+  {
+    "en": "Recommended on modern GPUs and required for NVIDIA DLSS Frame Generation.",
+    "zh": "\u73b0\u4ee3 GPU \u63a8\u8350\u542f\u7528\uff1bNVIDIA DLSS \u5e27\u751f\u6210\u9700\u8981\u6b64\u529f\u80fd\u3002"
+  },
+  {
+    "en": "Windows Game Mode is enabled.",
+    "zh": "Windows \u6e38\u620f\u6a21\u5f0f\u5df2\u542f\u7528\u3002"
+  },
+  {
+    "en": "Could not read Core isolation / VBS status.",
+    "zh": "\u65e0\u6cd5\u8bfb\u53d6\u6838\u5fc3\u9694\u79bb / VBS \u72b6\u6001\u3002"
+  },
+  {
+    "en": "Check Windows Security > Device security > Core isolation.",
+    "zh": "\u8bf7\u68c0\u67e5 Windows \u5b89\u5168\u4e2d\u5fc3 > \u8bbe\u5907\u5b89\u5168\u6027 > \u6838\u5fc3\u9694\u79bb\u3002"
+  },
+  {
+    "en": "Fault Tolerant Heap is turned off (0 apps tracked).",
+    "zh": "\u5bb9\u9519\u5806\u5df2\u5173\u95ed\uff08\u8ddf\u8e2a 0 \u4e2a\u5e94\u7528\uff09\u3002"
+  },
+  {
+    "en": "Fault Tolerant Heap is clean (0 apps tracked).",
+    "zh": "\u5bb9\u9519\u5806\u72b6\u6001\u6b63\u5e38\uff08\u8ddf\u8e2a 0 \u4e2a\u5e94\u7528\uff09\u3002"
+  },
+  {
+    "en": "No programs are currently slowed down by Fault Tolerant Heap.",
+    "zh": "\u5f53\u524d\u6ca1\u6709\u7a0b\u5e8f\u56e0\u5bb9\u9519\u5806\u800c\u51cf\u901f\u3002"
+  },
+  {
+    "en": "Windows Error Reporting (WerSvc) is available.",
+    "zh": "Windows \u9519\u8bef\u62a5\u544a\uff08WerSvc\uff09\u53ef\u7528\u3002"
+  },
+  {
+    "en": "Game crashes and driver hangs will be recorded normally for Windows Errors.",
+    "zh": "\u6e38\u620f\u5d29\u6e83\u53ca\u9a71\u52a8\u5361\u6b7b\u5c06\u6b63\u5e38\u8bb0\u5f55\u5230 Windows \u9519\u8bef\u4e2d\u3002"
+  },
+  {
+    "en": "With WerSvc off, game crashes and freezes won't be logged to Event Viewer or shown in ZeroHook's Windows Errors tab.",
+    "zh": "WerSvc \u5173\u95ed\u65f6\uff0c\u6e38\u620f\u5d29\u6e83\u53ca\u5361\u6b7b\u4e0d\u4f1a\u8bb0\u5f55\u5230\u4e8b\u4ef6\u67e5\u770b\u5668\uff0c\u4e5f\u4e0d\u4f1a\u663e\u793a\u5728 ZeroHook \u7684 Windows \u9519\u8bef\u6807\u7b7e\u9875\u3002"
+  },
+  {
+    "en": "Windows page file (virtual memory) is turned off.",
+    "zh": "Windows \u5206\u9875\u6587\u4ef6\uff08\u865a\u62df\u5185\u5b58\uff09\u5df2\u5173\u95ed\u3002"
+  },
+  {
+    "en": "Windows automatically scales virtual memory as games need it.",
+    "zh": "Windows \u6839\u636e\u6e38\u620f\u9700\u6c42\u81ea\u52a8\u8c03\u6574\u865a\u62df\u5185\u5b58\u3002"
+  },
+  {
+    "en": "Virtual memory is active.",
+    "zh": "\u865a\u62df\u5185\u5b58\u5df2\u751f\u6548\u3002"
+  },
+  {
+    "en": "Could not read Windows page file configuration.",
+    "zh": "\u65e0\u6cd5\u8bfb\u53d6 Windows \u5206\u9875\u6587\u4ef6\u914d\u7f6e\u3002"
+  },
+  {
+    "en": "Check System Properties > Performance > Advanced > Virtual memory.",
+    "zh": "\u8bf7\u68c0\u67e5\u7cfb\u7edf\u5c5e\u6027 > \u6027\u80fd > \u9ad8\u7ea7 > \u865a\u62df\u5185\u5b58\u3002"
+  },
+  {
+    "en": "Could not read physical drive health from Windows Storage.",
+    "zh": "\u65e0\u6cd5\u4ece Windows \u5b58\u50a8\u8bfb\u53d6\u7269\u7406\u78c1\u76d8\u5065\u5eb7\u4fe1\u606f\u3002"
+  },
+  {
+    "en": "Some RAID controllers and VMs hide SMART health from Windows. Check with your drive's vendor tool.",
+    "zh": "\u90e8\u5206 RAID \u63a7\u5236\u5668\u548c\u865a\u62df\u673a\u4e0d\u5411 Windows \u63d0\u4f9b SMART \u4fe1\u606f\uff0c\u8bf7\u4f7f\u7528\u78c1\u76d8\u5382\u5546\u5de5\u5177\u68c0\u67e5\u3002"
+  },
+  {
+    "en": "Check SMART health with your drive's vendor tool or CrystalDiskInfo.",
+    "zh": "\u8bf7\u4f7f\u7528\u78c1\u76d8\u5382\u5546\u5de5\u5177\u6216 CrystalDiskInfo \u68c0\u67e5 SMART \u5065\u5eb7\u72b6\u6001\u3002"
+  },
+  {
+    "en": "Windows reports all drives healthy (detailed SMART counters were not exposed by the storage controller).",
+    "zh": "Windows \u62a5\u544a\u6240\u6709\u78c1\u76d8\u5065\u5eb7\uff08\u5b58\u50a8\u63a7\u5236\u5668\u672a\u63d0\u4f9b\u8be6\u7ec6 SMART \u8ba1\u6570\uff09\u3002"
+  },
+  {
+    "en": "Back up important data and check SMART details with CrystalDiskInfo or your drive's vendor utility.",
+    "zh": "\u5907\u4efd\u91cd\u8981\u6570\u636e\uff0c\u5e76\u4f7f\u7528 CrystalDiskInfo \u6216\u78c1\u76d8\u5382\u5546\u5de5\u5177\u68c0\u67e5 SMART \u8be6\u60c5\u3002"
+  },
+  {
+    "en": "Disabling the page file causes out-of-memory game crashes and stutters even with 16-32 GB RAM. Set System managed (or a fixed size) in System Properties > Performance > Advanced > Virtual memory.",
+    "zh": "\u5373\u4f7f\u6709 16\u201332 GB \u5185\u5b58\uff0c\u5173\u95ed\u5206\u9875\u6587\u4ef6\u4e5f\u53ef\u80fd\u5bfc\u81f4\u6e38\u620f\u5185\u5b58\u4e0d\u8db3\u5d29\u6e83\u6216\u5361\u987f\u3002\u5728\u7cfb\u7edf\u5c5e\u6027 > \u6027\u80fd > \u9ad8\u7ea7 > \u865a\u62df\u5185\u5b58\u8bbe\u7f6e\u4e3a\u7cfb\u7edf\u7ba1\u7406\u6216\u5408\u9002\u7684\u56fa\u5b9a\u5927\u5c0f\u3002"
+  },
+  {
+    "en": "A tiny manual page file can cause commit-limit crashes in modern games. System managed (or at least 4-16 GB) is safer.",
+    "zh": "\u8fc7\u5c0f\u7684\u624b\u52a8\u5206\u9875\u6587\u4ef6\u53ef\u80fd\u5bfc\u81f4\u73b0\u4ee3\u6e38\u620f\u8fbe\u5230\u63d0\u4ea4\u9650\u5236\u800c\u5d29\u6e83\u3002\u7cfb\u7edf\u7ba1\u7406\u6216\u81f3\u5c11 4\u201316 GB \u66f4\u7a33\u59a5\u3002"
+  },
+  {
+    "en": "A properly sized fixed page file avoids resizing stutters and out-of-memory crashes.",
+    "zh": "\u5927\u5c0f\u5408\u9002\u7684\u56fa\u5b9a\u5206\u9875\u6587\u4ef6\u53ef\u907f\u514d\u8c03\u6574\u5927\u5c0f\u5f15\u8d77\u7684\u5361\u987f\u53ca\u5185\u5b58\u4e0d\u8db3\u5d29\u6e83\u3002"
+  },
+  {
+    "en": "Power saver aggressively throttles CPU boost clocks and increases frame-time spikes. Switch to Balanced or High performance in Control Panel > Power Options.",
+    "zh": "\u8282\u80fd\u6a21\u5f0f\u4f1a\u660e\u663e\u9650\u5236 CPU \u52a0\u901f\u9891\u7387\u5e76\u589e\u52a0\u5e27\u65f6\u95f4\u5cf0\u503c\u3002\u53ef\u5728\u63a7\u5236\u9762\u677f > \u7535\u6e90\u9009\u9879\u5207\u6362\u4e3a\u5e73\u8861\u6216\u9ad8\u6027\u80fd\u3002"
+  },
+  {
+    "en": "VBS / Memory integrity adds ~2-5% CPU-bound overhead on recent CPUs (5-10%+ on older CPUs). Trade-off: turning it off lowers kernel-driver protection and some anti-cheats require it. See Guide > Tips & files.",
+    "zh": "VBS / \u5185\u5b58\u5b8c\u6574\u6027\u5728\u8f83\u65b0 CPU \u7684 CPU \u53d7\u9650\u573a\u666f\u4e2d\u53ef\u80fd\u589e\u52a0\u7ea6 2\u20135% \u5f00\u9500\uff08\u65e7 CPU \u7ea6 5\u201310% \u6216\u66f4\u591a\uff09\u3002\u6743\u8861\uff1a\u5173\u95ed\u4f1a\u964d\u4f4e\u5185\u6838\u9a71\u52a8\u4fdd\u62a4\uff0c\u4e14\u90e8\u5206\u53cd\u4f5c\u5f0a\u9700\u8981\u5b83\u3002\u53c2\u89c1\u4f7f\u7528\u6307\u5357 > \u63d0\u793a\u53ca\u6587\u4ef6\u3002"
+  },
+  {
+    "en": "VBS / Memory integrity is configured on in Windows. Trade-off: turning it off can improve CPU-bound FPS/1% lows by ~2-5%, though some anti-cheats require it. See Guide > Tips & files.",
+    "zh": "Windows \u5df2\u914d\u7f6e\u542f\u7528 VBS / \u5185\u5b58\u5b8c\u6574\u6027\u3002\u5173\u95ed\u53ef\u80fd\u4f7f CPU \u53d7\u9650\u7684\u5e27\u7387\u53ca 1% Low \u6539\u5584\u7ea6 2\u20135%\uff0c\u4f46\u90e8\u5206\u53cd\u4f5c\u5f0a\u8981\u6c42\u542f\u7528\u3002\u5173\u95ed\u4e5f\u4f1a\u964d\u4f4e\u5185\u6838\u4fdd\u62a4\u3002\u53c2\u89c1\u4f7f\u7528\u6307\u5357 > \u63d0\u793a\u53ca\u6587\u4ef6\u3002"
+  },
+  {
+    "en": "VBS and Memory integrity are off (best CPU-bound FPS and 1% lows; some anti-cheats like FACEIT may require Memory integrity on).",
+    "zh": "VBS \u548c\u5185\u5b58\u5b8c\u6574\u6027\u5df2\u5173\u95ed\uff08\u53ef\u80fd\u6539\u5584 CPU \u53d7\u9650\u573a\u666f\u5e27\u7387\u53ca 1% Low\uff0c\u4f46\u4f1a\u964d\u4f4e\u5185\u6838\u4fdd\u62a4\uff1bFACEIT \u7b49\u53cd\u4f5c\u5f0a\u53ef\u80fd\u8981\u6c42\u5f00\u542f\u5185\u5b58\u5b8c\u6574\u6027\uff09\u3002"
+  },
+  {
+    "en": "Measuring CPU use: 5 s left",
+    "zh": "\u6b63\u5728\u6d4b\u91cf CPU \u4f7f\u7528\u7387\uff1a\u5269\u4f59 5 \u79d2"
+  },
+  {
+    "en": "Reading programs",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u7a0b\u5e8f"
+  },
+  {
+    "en": "Reading services",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u670d\u52a1"
+  },
+  {
+    "en": "Reading scheduled tasks",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u8ba1\u5212\u4efb\u52a1"
+  },
+  {
+    "en": "Reading startup entries",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u542f\u52a8\u9879"
+  },
+  {
+    "en": "Reading installed apps",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u5df2\u5b89\u88c5\u5e94\u7528"
+  },
+  {
+    "en": "Reading Store app startup tasks",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u5546\u5e97\u5e94\u7528\u542f\u52a8\u4efb\u52a1"
+  },
+  {
+    "en": "Reading Vulkan layers",
+    "zh": "\u6b63\u5728\u8bfb\u53d6 Vulkan \u5c42"
+  },
+  {
+    "en": "Reading global injectors",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u5168\u5c40\u6ce8\u5165\u9879"
+  },
+  {
+    "en": "Reading drivers",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u9a71\u52a8"
+  },
+  {
+    "en": "Reading Windows errors",
+    "zh": "\u6b63\u5728\u8bfb\u53d6 Windows \u9519\u8bef"
+  },
+  {
+    "en": "Reading crash files",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u5d29\u6e83\u6587\u4ef6"
+  },
+  {
+    "en": "Reading PC details",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u7535\u8111\u8be6\u60c5"
+  },
+  {
+    "en": "Saving the zip",
+    "zh": "\u6b63\u5728\u4fdd\u5b58 ZIP \u6587\u4ef6"
+  },
+  {
+    "en": "Refreshing overlay status...",
+    "zh": "\u6b63\u5728\u5237\u65b0\u8986\u76d6\u5c42\u72b6\u6001..."
+  },
+  {
+    "en": "Loading items...",
+    "zh": "\u6b63\u5728\u52a0\u8f7d\u9879\u76ee..."
+  },
+  {
+    "en": "Restoring...",
+    "zh": "\u6b63\u5728\u6062\u590d..."
+  },
+  {
+    "en": "Refreshing status...",
+    "zh": "\u6b63\u5728\u5237\u65b0\u72b6\u6001..."
+  },
+  {
+    "en": "Loading active items...",
+    "zh": "\u6b63\u5728\u52a0\u8f7d\u6d3b\u52a8\u9879\u76ee..."
+  },
+  {
+    "en": "Blocking...",
+    "zh": "\u6b63\u5728\u62e6\u622a..."
+  },
+  {
+    "en": "Loading Exclusions List...",
+    "zh": "\u6b63\u5728\u52a0\u8f7d\u6392\u9664\u540d\u5355..."
+  },
+  {
+    "en": "Saving Exclusions List...",
+    "zh": "\u6b63\u5728\u4fdd\u5b58\u6392\u9664\u540d\u5355..."
+  },
+  {
+    "en": "Restoring newly excluded items...",
+    "zh": "\u6b63\u5728\u6062\u590d\u65b0\u52a0\u5165\u6392\u9664\u540d\u5355\u7684\u9879\u76ee..."
+  },
+  {
+    "en": "Looking for each game's program",
+    "zh": "\u6b63\u5728\u67e5\u627e\u5404\u6e38\u620f\u7a0b\u5e8f"
+  },
+  {
+    "en": "Adding games to Windows' game list",
+    "zh": "\u6b63\u5728\u5c06\u6e38\u620f\u52a0\u5165 Windows \u6e38\u620f\u5217\u8868"
+  },
+  {
+    "en": "Taking games off Windows' game list",
+    "zh": "\u6b63\u5728\u4ece Windows \u6e38\u620f\u5217\u8868\u79fb\u9664\u6e38\u620f"
+  },
+  {
+    "en": "Taking programs that aren't installed off Windows' game list",
+    "zh": "\u6b63\u5728\u4ece Windows \u6e38\u620f\u5217\u8868\u79fb\u9664\u672a\u5b89\u88c5\u7a0b\u5e8f"
+  },
+  {
+    "en": "Updating game launchers...",
+    "zh": "\u6b63\u5728\u66f4\u65b0\u6e38\u620f\u542f\u52a8\u5668..."
+  },
+  {
+    "en": "Refreshing dashboard...",
+    "zh": "\u6b63\u5728\u5237\u65b0\u4e3b\u754c\u9762..."
+  },
+  {
+    "en": "Reading Windows tweaks...",
+    "zh": "\u6b63\u5728\u8bfb\u53d6 Windows \u4f18\u5316\u9879..."
+  },
+  {
+    "en": "Applying Windows tweaks...",
+    "zh": "\u6b63\u5728\u5e94\u7528 Windows \u4f18\u5316..."
+  },
+  {
+    "en": "Checking RGB apps...",
+    "zh": "\u6b63\u5728\u68c0\u67e5 RGB \u5e94\u7528..."
+  },
+  {
+    "en": "Looking for game executables",
+    "zh": "\u6b63\u5728\u67e5\u627e\u6e38\u620f\u53ef\u6267\u884c\u6587\u4ef6"
+  },
+  {
+    "en": "Removing its game executables",
+    "zh": "\u6b63\u5728\u79fb\u9664\u5176\u6e38\u620f\u53ef\u6267\u884c\u6587\u4ef6\u6392\u9664\u9879"
+  },
+  {
+    "en": "Excluding game executables",
+    "zh": "\u6b63\u5728\u6392\u9664\u6e38\u620f\u53ef\u6267\u884c\u6587\u4ef6"
+  },
+  {
+    "en": "Excluding game libraries...",
+    "zh": "\u6b63\u5728\u6392\u9664\u6e38\u620f\u5e93..."
+  },
+  {
+    "en": "Excluding game executables in libraries...",
+    "zh": "\u6b63\u5728\u6392\u9664\u6e38\u620f\u5e93\u4e2d\u7684\u53ef\u6267\u884c\u6587\u4ef6..."
+  },
+  {
+    "en": "Refreshing Defender tab...",
+    "zh": "\u6b63\u5728\u5237\u65b0 Defender \u6807\u7b7e\u9875..."
+  },
+  {
+    "en": "Removing Windows Defender exclusions",
+    "zh": "\u6b63\u5728\u79fb\u9664 Windows Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Removing ZeroHook's exclusions",
+    "zh": "\u6b63\u5728\u79fb\u9664 ZeroHook \u6392\u9664\u9879"
+  },
+  {
+    "en": "Cleaning up uninstalled Defender exclusions",
+    "zh": "\u6b63\u5728\u6e05\u7406\u5df2\u5378\u8f7d\u9879\u76ee\u7684 Defender \u6392\u9664\u9879"
+  },
+  {
+    "en": "Blocking RTX Dynamic Vibrance...",
+    "zh": "\u6b63\u5728\u62e6\u622a RTX \u52a8\u6001\u9c9c\u8273\u5ea6..."
+  },
+  {
+    "en": "Finding overlay hooks...",
+    "zh": "\u6b63\u5728\u67e5\u627e\u8986\u76d6\u5c42 Hook..."
+  },
+  {
+    "en": "Checking Auto-Run...",
+    "zh": "\u6b63\u5728\u68c0\u67e5\u81ea\u52a8\u8fd0\u884c..."
+  },
+  {
+    "en": "Looking at what Block Everything would block...",
+    "zh": "\u6b63\u5728\u68c0\u67e5\u5168\u9762\u62e6\u622a\u6d89\u53ca\u7684\u9879\u76ee..."
+  },
+  {
+    "en": "Looking for RGB apps...",
+    "zh": "\u6b63\u5728\u67e5\u627e RGB \u5e94\u7528..."
+  },
+  {
+    "en": "Finding Vulkan layers...",
+    "zh": "\u6b63\u5728\u67e5\u627e Vulkan \u5c42..."
+  },
+  {
+    "en": "Putting back what you keep...",
+    "zh": "\u6b63\u5728\u6062\u590d\u9700\u8981\u4fdd\u7559\u7684\u9879\u76ee..."
+  },
+  {
+    "en": "Finding what to block...",
+    "zh": "\u6b63\u5728\u67e5\u627e\u53ef\u62e6\u622a\u9879\u76ee..."
+  },
+  {
+    "en": "Finding what to restore...",
+    "zh": "\u6b63\u5728\u67e5\u627e\u53ef\u6062\u590d\u9879\u76ee..."
+  },
+  {
+    "en": "Removing Auto-Run...",
+    "zh": "\u6b63\u5728\u79fb\u9664\u81ea\u52a8\u8fd0\u884c..."
+  },
+  {
+    "en": "Removing Windows Defender exclusions...",
+    "zh": "\u6b63\u5728\u79fb\u9664 Windows Defender \u6392\u9664\u9879..."
+  },
+  {
+    "en": "Taking games off Windows' Game Mode list...",
+    "zh": "\u6b63\u5728\u4ece Windows \u6e38\u620f\u6a21\u5f0f\u5217\u8868\u79fb\u9664\u6e38\u620f..."
+  },
+  {
+    "en": "Updating Auto-Run...",
+    "zh": "\u6b63\u5728\u66f4\u65b0\u81ea\u52a8\u8fd0\u884c..."
+  },
+  {
+    "en": "Turning Auto-Run off...",
+    "zh": "\u6b63\u5728\u5173\u95ed\u81ea\u52a8\u8fd0\u884c..."
+  },
+  {
+    "en": "Turning Auto-Run on...",
+    "zh": "\u6b63\u5728\u5f00\u542f\u81ea\u52a8\u8fd0\u884c..."
+  },
+  {
+    "en": "Making the bug report",
+    "zh": "\u6b63\u5728\u751f\u6210\u9519\u8bef\u62a5\u544a"
+  },
+  {
+    "en": "Scanning: Finding your installed games...",
+    "zh": "\u6b63\u5728\u626b\u63cf\uff1a\u67e5\u627e\u5df2\u5b89\u88c5\u7684\u6e38\u620f..."
+  },
+  {
+    "en": "Reading Windows Defender exclusions...",
+    "zh": "\u6b63\u5728\u8bfb\u53d6 Windows Defender \u6392\u9664\u9879..."
+  },
+  {
+    "en": "Noting what earlier versions blocked...",
+    "zh": "\u6b63\u5728\u8bb0\u5f55\u65e9\u671f\u7248\u672c\u62e6\u622a\u7684\u9879\u76ee..."
+  },
+  {
+    "en": "Total line:",
+    "zh": "\u603b\u89c8\uff1a"
+  },
+  {
+    "en": "Status cards:",
+    "zh": "\u72b6\u6001\u5361\u7247\uff1a"
+  },
+  {
+    "en": "Block Everything:",
+    "zh": "\u5168\u9762\u62e6\u622a\uff1a"
+  },
+  {
+    "en": "Block Selected...:",
+    "zh": "\u62e6\u622a\u9009\u4e2d\u9879...\uff1a"
+  },
+  {
+    "en": "Exclusions List...:",
+    "zh": "\u6392\u9664\u540d\u5355...\uff1a"
+  },
+  {
+    "en": "Restore Selected...:",
+    "zh": "\u6062\u590d\u9009\u4e2d\u9879...\uff1a"
+  },
+  {
+    "en": "Restore Everything:",
+    "zh": "\u5168\u90e8\u6062\u590d\uff1a"
+  },
+  {
+    "en": "Block row:",
+    "zh": "\u62e6\u622a\u9009\u9879\uff1a"
+  },
+  {
+    "en": "Activity log:",
+    "zh": "\u6d3b\u52a8\u65e5\u5fd7\uff1a"
+  },
+  {
+    "en": "Running apps:",
+    "zh": "\u8fd0\u884c\u4e2d\u7684\u5e94\u7528\uff1a"
+  },
+  {
+    "en": "Overlay status:",
+    "zh": "\u8986\u76d6\u5c42\u72b6\u6001\uff1a"
+  },
+  {
+    "en": "Auto-Run:",
+    "zh": "\u81ea\u52a8\u8fd0\u884c\uff1a"
+  },
+  {
+    "en": "Overlay DLLs:",
+    "zh": "\u8986\u76d6\u5c42 DLL\uff1a"
+  },
+  {
+    "en": "Vulkan layers:",
+    "zh": "Vulkan \u5c42\uff1a"
+  },
+  {
+    "en": "Game Bar recording:",
+    "zh": "Game Bar \u5f55\u5236\uff1a"
+  },
+  {
+    "en": "Services:",
+    "zh": "\u670d\u52a1\uff1a"
+  },
+  {
+    "en": "Startup entries:",
+    "zh": "\u542f\u52a8\u9879\uff1a"
+  },
+  {
+    "en": "Scheduled tasks:",
+    "zh": "\u8ba1\u5212\u4efb\u52a1\uff1a"
+  },
+  {
+    "en": "Windows and browser settings:",
+    "zh": "Windows \u4e0e\u6d4f\u89c8\u5668\u8bbe\u7f6e\uff1a"
+  },
+  {
+    "en": "Turns off:",
+    "zh": "\u5173\u95ed\uff1a"
+  },
+  {
+    "en": "Why:",
+    "zh": "\u539f\u56e0\uff1a"
+  },
+  {
+    "en": "You keep:",
+    "zh": "\u4fdd\u7559\u529f\u80fd\uff1a"
+  },
+  {
+    "en": "Keep in mind:",
+    "zh": "\u6ce8\u610f\uff1a"
+  },
+  {
+    "en": "For your account:",
+    "zh": "\u5bf9\u5f53\u524d\u8d26\u6237\uff1a"
+  },
+  {
+    "en": "Good to know:",
+    "zh": "\u63d0\u793a\uff1a"
+  },
+  {
+    "en": "Takes effect:",
+    "zh": "\u751f\u6548\u65f6\u95f4\uff1a"
+  },
+  {
+    "en": "Also:",
+    "zh": "\u5176\u4ed6\uff1a"
+  },
+  {
+    "en": "Also helps:",
+    "zh": "\u5176\u4ed6\u7528\u9014\uff1a"
+  },
+  {
+    "en": "Shown:",
+    "zh": "\u663e\u793a\u6761\u4ef6\uff1a"
+  },
+  {
+    "en": "On by default:",
+    "zh": "\u9ed8\u8ba4\u5f00\u542f\u6761\u4ef6\uff1a"
+  },
+  {
+    "en": "Checked:",
+    "zh": "\u68c0\u67e5\u65f6\u95f4\uff1a"
+  },
+  {
+    "en": "In the window:",
+    "zh": "\u7a97\u53e3\u4e2d\uff1a"
+  },
+  {
+    "en": "What it checks:",
+    "zh": "\u68c0\u67e5\u5185\u5bb9\uff1a"
+  },
+  {
+    "en": "Steam Input & overlay:",
+    "zh": "Steam Input \u4e0e\u8986\u76d6\u5c42\uff1a"
+  },
+  {
+    "en": "Xbox button (Game Bar):",
+    "zh": "Xbox \u6309\u94ae\uff08Game Bar\uff09\uff1a"
+  },
+  {
+    "en": "USB docks & 2.4 GHz dongles:",
+    "zh": "USB \u6269\u5c55\u575e\u53ca 2.4 GHz \u63a5\u6536\u5668\uff1a"
+  },
+  {
+    "en": "What it holds:",
+    "zh": "\u5305\u542b\u5185\u5bb9\uff1a"
+  },
+  {
+    "en": "How Restore works:",
+    "zh": "\u6062\u590d\u65b9\u5f0f\uff1a"
+  },
+  {
+    "en": "What it does:",
+    "zh": "\u4f5c\u7528\uff1a"
+  },
+  {
+    "en": "When it helps:",
+    "zh": "\u9002\u7528\u60c5\u51b5\uff1a"
+  },
+  {
+    "en": "Works with:",
+    "zh": "\u652f\u6301\uff1a"
+  },
+  {
+    "en": "Set it up:",
+    "zh": "\u8bbe\u7f6e\u65b9\u6cd5\uff1a"
+  },
+  {
+    "en": "Check for updates on start (on by default):",
+    "zh": "\u542f\u52a8\u65f6\u68c0\u67e5\u66f4\u65b0\uff08\u9ed8\u8ba4\u5f00\u542f\uff09\uff1a"
+  },
+  {
+    "en": "Install updates automatically (off by default):",
+    "zh": "\u81ea\u52a8\u5b89\u88c5\u66f4\u65b0\uff08\u9ed8\u8ba4\u5173\u95ed\uff09\uff1a"
+  },
+  {
+    "en": "Betas:",
+    "zh": "\u6d4b\u8bd5\u7248\uff1a"
+  },
+  {
+    "en": "Start menu shortcut:",
+    "zh": "\u5f00\u59cb\u83dc\u5355\u5feb\u6377\u65b9\u5f0f\uff1a"
+  },
+  {
+    "en": "Taskbar (script):",
+    "zh": "\u4efb\u52a1\u680f\uff08\u811a\u672c\uff09\uff1a"
+  },
+  {
+    "en": "Administrator rights:",
+    "zh": "\u7ba1\u7406\u5458\u6743\u9650\uff1a"
+  },
+  {
+    "en": "Which copy starts:",
+    "zh": "\u542f\u52a8\u7684\u7a0b\u5e8f\u526f\u672c\uff1a"
+  },
+  {
+    "en": "Browser settings:",
+    "zh": "\u6d4f\u89c8\u5668\u8bbe\u7f6e\uff1a"
+  },
+  {
+    "en": "Settings:",
+    "zh": "\u8bbe\u7f6e\uff1a"
+  },
+  {
+    "en": "Windows settings:",
+    "zh": "Windows \u8bbe\u7f6e\uff1a"
+  },
+  {
+    "en": "New to ZeroHook? The first two cards are all you need. The other tabs explain every option and tool.",
+    "zh": "\u521d\u6b21\u4f7f\u7528 ZeroHook\uff1f\u5148\u9605\u8bfb\u524d\u4e24\u5f20\u5361\u7247\uff0c\u5176\u4ed6\u6807\u7b7e\u9875\u4ecb\u7ecd\u5404\u9879\u9009\u9879\u53ca\u5de5\u5177\u3002"
+  },
+  {
+    "en": "What ZeroHook does",
+    "zh": "ZeroHook \u7684\u4f5c\u7528"
+  },
+  {
+    "en": "Quick start (recommended)",
+    "zh": "\u5feb\u901f\u5165\u95e8\uff08\u63a8\u8350\uff09"
+  },
+  {
+    "en": "The main window",
+    "zh": "\u4e3b\u754c\u9762"
+  },
+  {
+    "en": "What blocking changes",
+    "zh": "\u62e6\u622a\u64cd\u4f5c\u7684\u5b9e\u9645\u4fee\u6539"
+  },
+  {
+    "en": "Undoing changes",
+    "zh": "\u64a4\u9500\u4fee\u6539"
+  },
+  {
+    "en": "Each option applies as soon as you tick or untick it, and Block Everything and Auto-Run follow your choices. Unticking puts back only what that option changed. The badge shows whether an option is on now.",
+    "zh": "\u6bcf\u4e2a\u9009\u9879\u5728\u52fe\u9009\u6216\u53d6\u6d88\u65f6\u7acb\u5373\u751f\u6548\u3002\u5168\u9762\u62e6\u622a\u4e0e\u81ea\u52a8\u8fd0\u884c\u9075\u5b88\u4f60\u7684\u9009\u62e9\uff1b\u53d6\u6d88\u52fe\u9009\u53ea\u6062\u590d\u8be5\u9009\u9879\u4fee\u6539\u7684\u5185\u5bb9\u3002\u6807\u8bb0\u663e\u793a\u5f53\u524d\u662f\u5426\u542f\u7528\u3002"
+  },
+  {
+    "en": "Steam Fossilize (on by default)",
+    "zh": "Steam Fossilize\uff08\u9ed8\u8ba4\u5f00\u542f\uff09"
+  },
+  {
+    "en": "Steam web helper (on by default, Steam only)",
+    "zh": "Steam \u7f51\u9875\u52a9\u624b\uff08\u9ed8\u8ba4\u5f00\u542f\uff0c\u4ec5 Steam\uff09"
+  },
+  {
+    "en": "AI services (on by default)",
+    "zh": "AI \u670d\u52a1\uff08\u9ed8\u8ba4\u5f00\u542f\uff09"
+  },
+  {
+    "en": "Telemetry (on by default)",
+    "zh": "\u9065\u6d4b\uff08\u9ed8\u8ba4\u5f00\u542f\uff09"
+  },
+  {
+    "en": "Windows extras (on by default)",
+    "zh": "Windows \u9644\u52a0\u529f\u80fd\uff08\u9ed8\u8ba4\u5f00\u542f\uff09"
+  },
+  {
+    "en": "Updaters (off by default)",
+    "zh": "\u540e\u53f0\u66f4\u65b0\u7a0b\u5e8f\uff08\u9ed8\u8ba4\u5173\u95ed\uff09"
+  },
+  {
+    "en": "Browser AI models (off by default)",
+    "zh": "\u6d4f\u89c8\u5668 AI \u6a21\u578b\uff08\u9ed8\u8ba4\u5173\u95ed\uff09"
+  },
+  {
+    "en": "Privacy (off by default)",
+    "zh": "\u9690\u79c1\uff08\u9ed8\u8ba4\u5173\u95ed\uff09"
+  },
+  {
+    "en": "Game Bar background (off by default)",
+    "zh": "Game Bar \u540e\u53f0\u8fd0\u884c\uff08\u9ed8\u8ba4\u5173\u95ed\uff09"
+  },
+  {
+    "en": "NVIDIA telemetry (off by default, shown on PCs with NVIDIA's telemetry)",
+    "zh": "NVIDIA \u9065\u6d4b\uff08\u9ed8\u8ba4\u5173\u95ed\uff0c\u4ec5\u68c0\u6d4b\u5230\u9065\u6d4b\u65f6\u663e\u793a\uff09"
+  },
+  {
+    "en": "RTX Dynamic Vibrance (off by default, shown on PCs with NVIDIA's DLSS updates)",
+    "zh": "RTX \u52a8\u6001\u9c9c\u8273\u5ea6\uff08\u9ed8\u8ba4\u5173\u95ed\uff0c\u68c0\u6d4b\u5230 NVIDIA DLSS \u66f4\u65b0\u65f6\u663e\u793a\uff09"
+  },
+  {
+    "en": "AMD overlay (off by default on most PCs, AMD graphics, not tested yet)",
+    "zh": "AMD \u8986\u76d6\u5c42\uff08\u591a\u6570\u7535\u8111\u9ed8\u8ba4\u5173\u95ed\uff0cAMD \u663e\u5361\uff0c\u5c1a\u672a\u6d4b\u8bd5\uff09"
+  },
+  {
+    "en": "AMD Software at startup (off by default on most PCs, PCs with AMD Software, not tested yet)",
+    "zh": "AMD Software \u5f00\u673a\u542f\u52a8\uff08\u591a\u6570\u7535\u8111\u9ed8\u8ba4\u5173\u95ed\uff0c\u5df2\u5b89\u88c5 AMD Software \u65f6\u663e\u793a\uff0c\u5c1a\u672a\u6d4b\u8bd5\uff09"
+  },
+  {
+    "en": "AMD External Events (off by default on most PCs, desktops with built-in AMD graphics)",
+    "zh": "AMD External Events\uff08\u591a\u6570\u7535\u8111\u9ed8\u8ba4\u5173\u95ed\uff0c\u9002\u7528\u542b AMD \u6838\u663e\u7684\u53f0\u5f0f\u673a\uff09"
+  },
+  {
+    "en": "Bonjour (off by default, shown on PCs with Bonjour)",
+    "zh": "Bonjour\uff08\u9ed8\u8ba4\u5173\u95ed\uff0c\u5df2\u5b89\u88c5\u65f6\u663e\u793a\uff09"
+  },
+  {
+    "en": "Office push (off by default, shown on PCs with Microsoft Office)",
+    "zh": "Office \u63a8\u9001\uff08\u9ed8\u8ba4\u5173\u95ed\uff0c\u5df2\u5b89\u88c5 Office \u65f6\u663e\u793a\uff09"
+  },
+  {
+    "en": "Game launchers (none by default)",
+    "zh": "\u6e38\u620f\u542f\u52a8\u5668\uff08\u9ed8\u8ba4\u4e0d\u9009\u62e9\uff09"
+  },
+  {
+    "en": "Controllers (More row)",
+    "zh": "\u6e38\u620f\u63a7\u5236\u5668\uff08\u66f4\u591a\u9009\u9879\uff09"
+  },
+  {
+    "en": "Windows tweaks (none by default)",
+    "zh": "Windows \u4f18\u5316\uff08\u9ed8\u8ba4\u4e0d\u9009\u62e9\uff09"
+  },
+  {
+    "en": "Game Mode list (nothing added by default)",
+    "zh": "\u6e38\u620f\u6a21\u5f0f\u5217\u8868\uff08\u9ed8\u8ba4\u4e0d\u6dfb\u52a0\uff09"
+  },
+  {
+    "en": "RGB protector (experimental, off by default)",
+    "zh": "RGB \u706f\u5149\u4fdd\u62a4\uff08\u5b9e\u9a8c\u6027\uff0c\u9ed8\u8ba4\u5173\u95ed\uff09"
+  },
+  {
+    "en": "Updates (bottom of the window)",
+    "zh": "\u66f4\u65b0\uff08\u7a97\u53e3\u5e95\u90e8\uff09"
+  },
+  {
+    "en": "Taskbar and Start menu",
+    "zh": "\u4efb\u52a1\u680f\u4e0e\u5f00\u59cb\u83dc\u5355"
+  },
+  {
+    "en": "The other three tabs of the main window, and the tools at the top of it.",
+    "zh": "\u4e3b\u7a97\u53e3\u5176\u4ed6\u6807\u7b7e\u9875\u53ca\u9876\u90e8\u5de5\u5177\u3002"
+  },
+  {
+    "en": "Live DLL Hooks: see what is loaded in a game",
+    "zh": "\u5b9e\u65f6 DLL Hook\uff1a\u67e5\u770b\u6e38\u620f\u52a0\u8f7d\u7684\u6a21\u5757"
+  },
+  {
+    "en": "Live DLL Hooks: reading the results",
+    "zh": "\u5b9e\u65f6 DLL Hook\uff1a\u89e3\u8bfb\u7ed3\u679c"
+  },
+  {
+    "en": "PC Diagnostics (read-only checks)",
+    "zh": "\u7535\u8111\u8bca\u65ad\uff08\u53ea\u8bfb\u68c0\u67e5\uff09"
+  },
+  {
+    "en": "Diagnostics menu",
+    "zh": "\u8bca\u65ad\u83dc\u5355"
+  },
+  {
+    "en": "Updates and patch notes",
+    "zh": "\u66f4\u65b0\u53ca\u66f4\u65b0\u65e5\u5fd7"
+  },
+  {
+    "en": "The exact lists ZeroHook works from. Block Everything uses the first cards; each option adds its own list, and only while it's ticked. Anything on your Exclusions List is always left alone.",
+    "zh": "ZeroHook \u4f7f\u7528\u7684\u5b9e\u9645\u89c4\u5219\u5217\u8868\u3002\u5168\u9762\u62e6\u622a\u5e94\u7528\u524d\u51e0\u5f20\u5361\u7247\u4e2d\u7684\u89c4\u5219\uff1b\u6bcf\u4e2a\u9009\u9879\u4ec5\u5728\u52fe\u9009\u65f6\u589e\u52a0\u81ea\u5df1\u7684\u89c4\u5219\u3002\u6392\u9664\u540d\u5355\u4e2d\u7684\u9879\u76ee\u4fdd\u6301\u4e0d\u53d8\u3002"
+  },
+  {
+    "en": "Why these are blocked",
+    "zh": "\u62e6\u622a\u539f\u56e0"
+  },
+  {
+    "en": "Apps found in custom folders",
+    "zh": "\u81ea\u5b9a\u4e49\u76ee\u5f55\u4e2d\u53d1\u73b0\u7684\u5e94\u7528"
+  },
+  {
+    "en": "Vulkan implicit layers",
+    "zh": "Vulkan \u9690\u5f0f\u5c42"
+  },
+  {
+    "en": "Startup entries, shortcuts and scheduled tasks",
+    "zh": "\u542f\u52a8\u9879\u3001\u5feb\u6377\u65b9\u5f0f\u53ca\u8ba1\u5212\u4efb\u52a1"
+  },
+  {
+    "en": "Running in the background (listed, never closed)",
+    "zh": "\u540e\u53f0\u8fd0\u884c\u9879\u76ee\uff08\u4ec5\u5217\u51fa\uff0c\u4e0d\u5173\u95ed\uff09"
+  },
+  {
+    "en": "Option: Game launchers at startup",
+    "zh": "\u9009\u9879\uff1a\u5f00\u673a\u542f\u52a8\u7684\u6e38\u620f\u542f\u52a8\u5668"
+  },
+  {
+    "en": "Option: Windows tweaks (none by default)",
+    "zh": "\u9009\u9879\uff1aWindows \u4f18\u5316\uff08\u9ed8\u8ba4\u4e0d\u9009\u62e9\uff09"
+  },
+  {
+    "en": "Option: RGB protector (experimental)",
+    "zh": "\u9009\u9879\uff1aRGB \u706f\u5149\u4fdd\u62a4\uff08\u5b9e\u9a8c\u6027\uff09"
+  },
+  {
+    "en": "Short answers to what people ask most. Not answered here? Click Diagnostics > Save Report and send the file to GS.",
+    "zh": "\u5e38\u89c1\u95ee\u9898\u7b80\u7b54\u3002\u672a\u89e3\u51b3\u65f6\uff0c\u53ef\u70b9\u51fb\u8bca\u65ad > \u4fdd\u5b58\u62a5\u544a\uff0c\u5e76\u5c06\u6587\u4ef6\u53d1\u9001\u7ed9\u4f5c\u8005 GS\u3002"
+  },
+  {
+    "en": "Will my games run faster?",
+    "zh": "\u6e38\u620f\u4f1a\u66f4\u5feb\u5417\uff1f"
+  },
+  {
+    "en": "A game, app or device stopped working after blocking",
+    "zh": "\u62e6\u622a\u540e\u6e38\u620f\u3001\u5e94\u7528\u6216\u8bbe\u5907\u65e0\u6cd5\u4f7f\u7528"
+  },
+  {
+    "en": "My RGB lighting went back to rainbow or default",
+    "zh": "RGB \u706f\u5149\u6062\u590d\u4e3a\u5f69\u8679\u6216\u9ed8\u8ba4\u6548\u679c"
+  },
+  {
+    "en": "Something I blocked came back",
+    "zh": "\u88ab\u62e6\u622a\u7684\u9879\u76ee\u91cd\u65b0\u542f\u7528"
+  },
+  {
+    "en": "A blocked service is still running",
+    "zh": "\u88ab\u62e6\u622a\u7684\u670d\u52a1\u4ecd\u5728\u8fd0\u884c"
+  },
+  {
+    "en": "Is ZeroHook safe with anti-cheat?",
+    "zh": "ZeroHook \u4e0e\u53cd\u4f5c\u5f0a\u517c\u5bb9\u5417\uff1f"
+  },
+  {
+    "en": "Why does my user name show as %USERNAME%?",
+    "zh": "\u4e3a\u4ec0\u4e48\u7528\u6237\u540d\u663e\u793a\u4e3a %USERNAME%\uff1f"
+  },
+  {
+    "en": "My account isn't an administrator",
+    "zh": "\u6211\u7684\u8d26\u6237\u4e0d\u662f\u7ba1\u7406\u5458"
+  },
+  {
+    "en": "This PC has more than one Windows account",
+    "zh": "\u6b64\u7535\u8111\u5b58\u5728\u591a\u4e2a Windows \u8d26\u6237"
+  },
+  {
+    "en": "What does NOT AVAILABLE mean?",
+    "zh": "\u4e0d\u53ef\u7528\u662f\u4ec0\u4e48\u610f\u601d\uff1f"
+  },
+  {
+    "en": "My antivirus flagged ZeroHook",
+    "zh": "\u6740\u6bd2\u8f6f\u4ef6\u5c06 ZeroHook \u6807\u8bb0\u4e3a\u98ce\u9669"
+  },
+  {
+    "en": "Does ZeroHook connect to the internet?",
+    "zh": "ZeroHook \u4f1a\u8054\u7f51\u5417\uff1f"
+  },
+  {
+    "en": "How do I undo everything?",
+    "zh": "\u5982\u4f55\u64a4\u9500\u6240\u6709\u4fee\u6539\uff1f"
+  },
+  {
+    "en": "Steam client settings worth turning off",
+    "zh": "Steam \u5ba2\u6237\u7aef\u53ef\u9009\u5173\u95ed\u7684\u8bbe\u7f6e"
+  },
+  {
+    "en": "Discord settings worth turning off",
+    "zh": "Discord \u53ef\u9009\u5173\u95ed\u7684\u8bbe\u7f6e"
+  },
+  {
+    "en": "MSI Afterburner & hardware monitoring",
+    "zh": "MSI Afterburner \u4e0e\u786c\u4ef6\u76d1\u63a7"
+  },
+  {
+    "en": "Controllers in Steam games",
+    "zh": "Steam \u6e38\u620f\u4e2d\u7684\u63a7\u5236\u5668"
+  },
+  {
+    "en": "Playing with mouse and keyboard? Unplug controllers you don't use",
+    "zh": "\u4f7f\u7528\u952e\u9f20\u6e38\u620f\uff1f\u62d4\u6389\u4e0d\u4f7f\u7528\u7684\u63a7\u5236\u5668"
+  },
+  {
+    "en": "Core isolation (Memory integrity)",
+    "zh": "\u6838\u5fc3\u9694\u79bb\uff08\u5185\u5b58\u5b8c\u6574\u6027\uff09"
+  },
+  {
+    "en": "Files ZeroHook keeps",
+    "zh": "ZeroHook \u4fdd\u5b58\u7684\u6587\u4ef6"
+  },
+  {
+    "en": "Folders searched for DLLs",
+    "zh": "DLL \u641c\u7d22\u76ee\u5f55"
+  },
+  {
+    "en": "[START MENU] ",
+    "zh": "[\u5f00\u59cb\u83dc\u5355] "
+  },
+  {
+    "en": "[SYSTEM SCAN] ",
+    "zh": "[\u7cfb\u7edf\u626b\u63cf] "
+  },
+  {
+    "en": "[NOT SAVED] ",
+    "zh": "[\u672a\u4fdd\u5b58] "
+  },
+  {
+    "en": "[SETTING] ",
+    "zh": "[\u8bbe\u7f6e] "
+  },
+  {
+    "en": "[NOTE] ",
+    "zh": "[\u8bf4\u660e] "
+  },
+  {
+    "en": "[OVERLAYS ONLY] ",
+    "zh": "[\u4ec5\u8986\u76d6\u5c42] "
+  },
+  {
+    "en": "[CANCELLED] ",
+    "zh": "[\u5df2\u53d6\u6d88] "
+  },
+  {
+    "en": "[TIP] ",
+    "zh": "[\u63d0\u793a] "
+  },
+  {
+    "en": "  [TIP] ",
+    "zh": "  [\u63d0\u793a] "
+  },
+  {
+    "en": "[BLOCK ALL] ",
+    "zh": "[\u5168\u9762\u62e6\u622a] "
+  },
+  {
+    "en": "[RESTORE ALL] ",
+    "zh": "[\u5168\u90e8\u6062\u590d] "
+  },
+  {
+    "en": "[AUTO-RUN] ",
+    "zh": "[\u81ea\u52a8\u8fd0\u884c] "
+  },
+  {
+    "en": "[OVERLAY HOOKS ONLY] ",
+    "zh": "[\u4ec5\u8986\u76d6\u5c42 Hook] "
+  },
+  {
+    "en": "[WAIT] ",
+    "zh": "[\u7b49\u5f85] "
+  },
+  {
+    "en": "[FIXED] ",
+    "zh": "[\u5df2\u4fee\u590d] "
+  },
+  {
+    "en": "[TEST] ",
+    "zh": "[\u6d4b\u8bd5] "
+  },
+  {
+    "en": "[ERROR] ",
+    "zh": "[\u9519\u8bef] "
+  },
+  {
+    "en": "[WARN] ",
+    "zh": "[\u8b66\u544a] "
+  },
+  {
+    "en": "[SAVED] ",
+    "zh": "[\u5df2\u4fdd\u5b58] "
+  },
+  {
+    "en": "[BLOCKED] ",
+    "zh": "[\u5df2\u62e6\u622a] "
+  },
+  {
+    "en": "[RESTORED] ",
+    "zh": "[\u5df2\u6062\u590d] "
+  },
+  {
+    "en": "[SKIP] ",
+    "zh": "[\u8df3\u8fc7] "
+  },
+  {
+    "en": "[INFO] ",
+    "zh": "[\u4fe1\u606f] "
+  },
+  {
+    "en": "[FAILED] ",
+    "zh": "[\u5931\u8d25] "
+  },
+  {
+    "en": "[SCAN] ",
+    "zh": "[\u626b\u63cf] "
+  },
+  {
+    "en": "Blocks the overlay and capture DLLs that Steam, Discord, NVIDIA, AMD and other apps load into your games, also when their overlay is switched off, together with their Vulkan layers and Windows' background game recording.",
+    "zh": "\u62e6\u622a Steam\u3001Discord\u3001NVIDIA\u3001AMD \u7b49\u5e94\u7528\u52a0\u8f7d\u5230\u6e38\u620f\u4e2d\u7684\u8986\u76d6\u5c42\u53ca\u5f55\u5236 DLL\uff08\u5373\u4f7f\u8986\u76d6\u5c42\u5df2\u5173\u95ed\uff09\uff0c\u4ee5\u53ca Vulkan \u5c42\u548c Windows \u540e\u53f0\u6e38\u620f\u5f55\u5236\u3002"
+  },
+  {
+    "en": "Stops vendor software from running in the background: RGB and motherboard suites, telemetry, updaters and AI helpers no longer start with Windows.",
+    "zh": "\u963b\u6b62\u5382\u5546\u8f6f\u4ef6\u540e\u53f0\u8fd0\u884c\uff1aRGB \u53ca\u4e3b\u677f\u5957\u4ef6\u3001\u9065\u6d4b\u3001\u66f4\u65b0\u7a0b\u5e8f\u548c AI \u52a9\u624b\u4e0d\u518d\u968f Windows \u542f\u52a8\u3002"
+  },
+  {
+    "en": "What you get: smoother frame pacing and better 1% lows, more free RAM, and less background work for the CPU and GPU.",
+    "zh": "\u6536\u76ca\uff1a\u66f4\u7a33\u5b9a\u7684\u5e27\u65f6\u95f4\u3001\u66f4\u597d\u7684 1% Low\u3001\u66f4\u591a\u53ef\u7528\u5185\u5b58\uff0c\u4ee5\u53ca\u66f4\u5c11 CPU \u548c GPU \u540e\u53f0\u5de5\u4f5c\u3002"
+  },
+  {
+    "en": "Nothing is deleted and nothing keeps running in the background. Every change can be undone with one click.",
+    "zh": "\u62e6\u622a\u8bbe\u8ba1\u4e0d\u5220\u9664\u76ee\u6807\u7ec4\u4ef6\uff0c\u4e5f\u65e0\u9700\u540e\u53f0\u5e38\u9a7b\u3002\u53ef\u901a\u8fc7\u6062\u590d\u64cd\u4f5c\u64a4\u9500\u4fee\u6539\u3002"
+  },
+  {
+    "en": "Tick every option in the Block row under the buttons, then click Block Everything. NVIDIA telemetry is fine to tick as long as you don't need to open the NVIDIA app: while it's ticked, the app shows an error; untick it to open the app again. The first time, it asks which overlays and apps you want to keep; each one you keep costs some 1% lows.",
+    "zh": "\u52fe\u9009\u6309\u94ae\u4e0b\u65b9\u62e6\u622a\u884c\u4e2d\u7684\u6240\u9700\u9009\u9879\uff0c\u518d\u70b9\u51fb\u5168\u9762\u62e6\u622a\u3002NVIDIA \u9065\u6d4b\u52fe\u9009\u540e NVIDIA App \u53ef\u80fd\u62a5\u9519\uff0c\u53d6\u6d88\u52fe\u9009\u5373\u53ef\u6253\u5f00\u3002\u9996\u6b21\u4f1a\u8be2\u95ee\u9700\u4fdd\u7559\u7684\u8986\u76d6\u5c42\u53ca\u5e94\u7528\uff1b\u4fdd\u7559\u9879\u76ee\u53ef\u80fd\u5f71\u54cd 1% Low\u3002"
+  },
+  {
+    "en": "Auto-Run turns on with it. About a minute after every sign-in it blocks again whatever an update or Steam turned back on.",
+    "zh": "\u540c\u65f6\u5f00\u542f\u81ea\u52a8\u8fd0\u884c\u3002\u6bcf\u6b21\u767b\u5f55\u7ea6\u4e00\u5206\u949f\u540e\uff0c\u91cd\u65b0\u62e6\u622a\u8f6f\u4ef6\u66f4\u65b0\u6216 Steam \u6062\u590d\u7684\u9879\u76ee\u3002"
+  },
+  {
+    "en": "Restart Windows, then check that your RGB lighting, mouse and keyboard software and controllers still work.",
+    "zh": "\u91cd\u542f Windows\uff0c\u68c0\u67e5 RGB \u706f\u5149\u3001\u9f20\u6807\u952e\u76d8\u8f6f\u4ef6\u548c\u63a7\u5236\u5668\u662f\u5426\u6b63\u5e38\u3002"
+  },
+  {
+    "en": "Something stopped working? Restore Selected... brings back just that item; add it to the Exclusions List so it stays. Restore Everything undoes it all.",
+    "zh": "\u5982\u6709\u529f\u80fd\u5f02\u5e38\uff0c\u6062\u590d\u9009\u4e2d\u9879\u53ef\u6062\u590d\u5355\u9879\uff1b\u52a0\u5165\u6392\u9664\u540d\u5355\u53ef\u907f\u514d\u518d\u6b21\u62e6\u622a\u3002\u5168\u90e8\u6062\u590d\u53ef\u64a4\u9500\u62e6\u622a\u3002"
+  },
+  {
+    "en": "Using RGB lighting? Turn on RGB protector (in the More row below the Block checkboxes): your RGB app sets the lighting at sign-in and closes again, so it isn't polling your hardware while you play, which helps 1% lows.",
+    "zh": "\u4f7f\u7528 RGB \u706f\u5149\uff1f\u5f00\u542f\u66f4\u591a\u884c\u7684 RGB \u706f\u5149\u4fdd\u62a4\u3002RGB \u5e94\u7528\u5728\u767b\u5f55\u65f6\u8bbe\u7f6e\u706f\u5149\u540e\u5173\u95ed\uff0c\u51cf\u5c11\u6e38\u620f\u671f\u95f4\u786c\u4ef6\u8f6e\u8be2\uff0c\u6709\u52a9\u4e8e\u6539\u5584 1% Low\u3002"
+  },
+  {
+    "en": "Once it's set up, you can close ZeroHook: it doesn't need to run in the background. Auto-Run does its work at sign-in, and with Install updates automatically ticked it also updates ZeroHook and applies new blocks.",
+    "zh": "\u914d\u7f6e\u5b8c\u6210\u540e\u53ef\u5173\u95ed ZeroHook\uff0c\u65e0\u9700\u540e\u53f0\u8fd0\u884c\u3002\u81ea\u52a8\u8fd0\u884c\u5728\u767b\u5f55\u65f6\u6267\u884c\uff1b\u82e5\u52fe\u9009\u81ea\u52a8\u5b89\u88c5\u66f4\u65b0\uff0c\u4e5f\u4f1a\u66f4\u65b0 ZeroHook \u5e76\u5e94\u7528\u65b0\u89c4\u5219\u3002"
+  },
+  {
+    "en": "Prefer a lighter touch? Block Overlay Hooks Only blocks just overlays, Vulkan layers and Game Bar recording, and leaves services, startup apps and tasks alone, and so does the Auto-Run it turns on.",
+    "zh": "\u9700\u8981\u66f4\u8f7b\u91cf\u7684\u4f18\u5316\uff1f\u4ec5\u62e6\u622a\u8986\u76d6\u5c42 Hook \u53ea\u62e6\u622a\u8986\u76d6\u5c42\u3001Vulkan \u5c42\u548c Game Bar \u5f55\u5236\uff0c\u4fdd\u7559\u670d\u52a1\u3001\u542f\u52a8\u5e94\u7528\u53ca\u4efb\u52a1\uff0c\u81ea\u52a8\u8fd0\u884c\u4e5f\u4f7f\u7528\u8fd9\u4e00\u8303\u56f4\u3002"
+  },
+  {
+    "en": "Restore Selected... puts back single items. Restore Everything puts back everything ZeroHook blocked and turns Auto-Run off.",
+    "zh": "\u6062\u590d\u9009\u4e2d\u9879\u53ef\u6062\u590d\u5355\u9879\u3002\u5168\u90e8\u6062\u590d\u5c06\u6062\u590d ZeroHook \u62e6\u622a\u7684\u6240\u6709\u9879\u76ee\u5e76\u5173\u95ed\u81ea\u52a8\u8fd0\u884c\u3002"
+  },
+  {
+    "en": "ZeroHook notes how each item was right before it first blocks it: a service's start type and whether it was running, the Game DVR and Game Bar values, and a Windows or browser setting's earlier value. Restoring puts the item back like that, so a service that was Manual goes back to Manual, not to Automatic.",
+    "zh": "ZeroHook \u5728\u9996\u6b21\u62e6\u622a\u524d\u8bb0\u5f55\u539f\u72b6\u6001\uff1a\u670d\u52a1\u542f\u52a8\u7c7b\u578b\u53ca\u662f\u5426\u8fd0\u884c\u3001Game DVR \u548c Game Bar \u503c\u3001Windows \u6216\u6d4f\u89c8\u5668\u8bbe\u7f6e\u65e7\u503c\u3002\u6062\u590d\u65f6\u6309\u8bb0\u5f55\u8fd8\u539f\uff0c\u539f\u672c\u624b\u52a8\u7684\u670d\u52a1\u6062\u590d\u4e3a\u624b\u52a8\u800c\u975e\u81ea\u52a8\u3002"
+  },
+  {
+    "en": "What was already off before ZeroHook is left alone, because ZeroHook never changed it. Restore Everything has a tick box to switch those items on as well, and Restore Selected... lists them as 'Was off' for you to tick.",
+    "zh": "ZeroHook \u4e0d\u4fee\u6539\u539f\u5148\u5df2\u5173\u95ed\u7684\u9879\u76ee\u3002\u5168\u90e8\u6062\u590d\u7a97\u53e3\u53ef\u9009\u62e9\u662f\u5426\u540c\u65f6\u542f\u7528\u8fd9\u4e9b\u9879\u76ee\uff0c\u6062\u590d\u9009\u4e2d\u9879\u4f1a\u5c06\u5b83\u4eec\u6807\u8bb0\u4e3a\u539f\u5148\u5173\u95ed\u4f9b\u9009\u62e9\u3002"
+  },
+  {
+    "en": "Unticking an option puts back what that option changed.",
+    "zh": "\u53d6\u6d88\u52fe\u9009\u67d0\u4e2a\u9009\u9879\u4f1a\u6062\u590d\u8be5\u9009\u9879\u6240\u4f5c\u7684\u4fee\u6539\u3002"
+  },
+  {
+    "en": "Windows Defender exclusions are separate: see Defender Exclusions in the Tabs & tools tab.",
+    "zh": "Windows Defender \u6392\u9664\u9879\u72ec\u7acb\u7ba1\u7406\uff1a\u53c2\u89c1\u6807\u7b7e\u9875\u53ca\u5de5\u5177\u4e2d\u7684 Defender \u6392\u9664\u9879\u3002"
+  },
+  {
+    "en": "everything ZeroHook blocks on this PC as one number, split into hooks, Vulkan layers, services, startup apps and tasks, and Windows and browser settings. Kept items and unticked options aren't counted.",
+    "zh": "\u6c47\u603b\u672c\u673a\u6240\u6709\u62e6\u622a\u9879\u76ee\uff0c\u5206\u4e3a Hook\u3001Vulkan \u5c42\u3001\u670d\u52a1\u3001\u542f\u52a8\u5e94\u7528\u53ca\u4efb\u52a1\u3001Windows \u4e0e\u6d4f\u89c8\u5668\u8bbe\u7f6e\u3002\u4fdd\u7559\u9879\u548c\u672a\u52fe\u9009\u9009\u9879\u4e0d\u8ba1\u5165\u3002"
+  },
+  {
+    "en": "Auto-Run, overlay hooks, Vulkan layers, services, startup apps and tasks, and Windows and browser settings. Click a card to filter the log to its items (the Auto-Run card shows the task's details). Reapply on the Vulkan card turns Steam's layers off again right away.",
+    "zh": "\u81ea\u52a8\u8fd0\u884c\u3001\u8986\u76d6\u5c42 Hook\u3001Vulkan \u5c42\u3001\u670d\u52a1\u3001\u542f\u52a8\u5e94\u7528\u53ca\u4efb\u52a1\u3001Windows \u4e0e\u6d4f\u89c8\u5668\u8bbe\u7f6e\u3002\u70b9\u51fb\u5361\u7247\u53ef\u7b5b\u9009\u5bf9\u5e94\u65e5\u5fd7\uff08\u81ea\u52a8\u8fd0\u884c\u5361\u7247\u663e\u793a\u4efb\u52a1\u8be6\u60c5\uff09\u3002Vulkan \u5361\u7247\u4e2d\u7684\u91cd\u65b0\u5e94\u7528\u53ef\u7acb\u5373\u518d\u6b21\u5173\u95ed Steam \u5c42\u3002"
+  },
+  {
+    "en": "blocks every listed item that isn't on your Exclusions List, plus what the ticked options cover.",
+    "zh": "\u62e6\u622a\u6392\u9664\u540d\u5355\u4e4b\u5916\u7684\u6240\u6709\u5217\u8868\u9879\u76ee\uff0c\u4ee5\u53ca\u5df2\u52fe\u9009\u9009\u9879\u6d89\u53ca\u7684\u9879\u76ee\u3002"
+  },
+  {
+    "en": "blocks only the items you tick, out of the ones that are still active, with the same quick selects. Items on your Exclusions List and the items of options you haven't ticked aren't listed. It doesn't turn Auto-Run on; if Auto-Run is on, it re-applies your last Block Everything or Block Overlay Hooks Only at the next sign-in anyway.",
+    "zh": "\u4ece\u4ecd\u751f\u6548\u7684\u9879\u76ee\u4e2d\u62e6\u622a\u6240\u52fe\u9009\u7684\u9879\uff0c\u652f\u6301\u76f8\u540c\u7684\u5feb\u901f\u9009\u62e9\u3002\u6392\u9664\u540d\u5355\u53ca\u672a\u52fe\u9009\u9009\u9879\u4e0d\u5217\u51fa\u3002\u4e0d\u4f1a\u5f00\u542f\u81ea\u52a8\u8fd0\u884c\uff1b\u82e5\u81ea\u52a8\u8fd0\u884c\u5df2\u5f00\u542f\uff0c\u4e0b\u6b21\u767b\u5f55\u4ecd\u4f1a\u91cd\u65b0\u5e94\u7528\u6700\u8fd1\u4e00\u6b21\u5168\u9762\u62e6\u622a\u6216\u4ec5\u62e6\u622a\u8986\u76d6\u5c42\u7684\u89c4\u5219\u3002"
+  },
+  {
+    "en": "puts back only the items you tick, the way they were before ZeroHook, with the same quick selects. Auto-Run blocks them again unless they're on the Exclusions List.",
+    "zh": "\u4ec5\u6062\u590d\u9009\u4e2d\u9879\u81f3 ZeroHook \u4fee\u6539\u524d\u7684\u72b6\u6001\uff0c\u652f\u6301\u76f8\u540c\u5feb\u901f\u9009\u62e9\u3002\u9664\u975e\u52a0\u5165\u6392\u9664\u540d\u5355\uff0c\u5426\u5219\u81ea\u52a8\u8fd0\u884c\u4f1a\u518d\u6b21\u62e6\u622a\u3002"
+  },
+  {
+    "en": "puts everything ZeroHook blocked back the way it was before and turns Auto-Run off. What was already off before ZeroHook stays off, unless you tick the box in its window.",
+    "zh": "\u6062\u590d\u6240\u6709 ZeroHook \u62e6\u622a\u7684\u9879\u76ee\u81f3\u6b64\u524d\u72b6\u6001\uff0c\u5e76\u5173\u95ed\u81ea\u52a8\u8fd0\u884c\u3002\u539f\u672c\u5173\u95ed\u7684\u9879\u76ee\u4fdd\u6301\u5173\u95ed\uff0c\u9664\u975e\u5728\u7a97\u53e3\u52fe\u9009\u76f8\u5e94\u9009\u9879\u3002"
+  },
+  {
+    "en": "the options. Each one applies as soon as you tick or untick it; the Options tab explains them. RGB protector, Windows tweaks, Game Mode list, Game launchers and Controllers sit in the More row right underneath and open their own windows.",
+    "zh": "\u5404\u9009\u9879\u5728\u52fe\u9009\u6216\u53d6\u6d88\u65f6\u7acb\u5373\u751f\u6548\uff0c\u8be6\u89c1\u9009\u9879\u6807\u7b7e\u9875\u3002\u4e0b\u65b9\u66f4\u591a\u884c\u7684 RGB \u706f\u5149\u4fdd\u62a4\u3001Windows \u4f18\u5316\u3001\u6e38\u620f\u6a21\u5f0f\u5217\u8868\u3001\u6e38\u620f\u542f\u52a8\u5668\u53ca\u63a7\u5236\u5668\u53ef\u6253\u5f00\u72ec\u7acb\u7a97\u53e3\u3002"
+  },
+  {
+    "en": "what ZeroHook found and its state, grouped by app. Click [+] to open a group. App filter shows one app, Reset View shows everything again, and Full Rescan scans everything, your games included.",
+    "zh": "\u6309\u5e94\u7528\u5206\u7ec4\u663e\u793a\u68c0\u6d4b\u5230\u7684\u9879\u76ee\u53ca\u72b6\u6001\u3002\u70b9\u51fb [+] \u5c55\u5f00\uff1b\u5e94\u7528\u7b5b\u9009\u663e\u793a\u6307\u5b9a\u5e94\u7528\uff0c\u91cd\u7f6e\u89c6\u56fe\u6062\u590d\u5168\u90e8\uff0c\u5b8c\u6574\u91cd\u65b0\u626b\u63cf\u68c0\u67e5\u6240\u6709\u9879\u76ee\u53ca\u6e38\u620f\u3002"
+  },
+  {
+    "en": "per app, which overlay DLLs were found, blocked or not found, and Xbox Game Bar: its recording, whether it may run in the background, and whether it runs now.",
+    "zh": "\u6309\u5e94\u7528\u663e\u793a\u8986\u76d6\u5c42 DLL \u5df2\u627e\u5230\u3001\u5df2\u62e6\u622a\u6216\u672a\u627e\u5230\uff0c\u4ee5\u53ca Xbox Game Bar \u5f55\u5236\u3001\u540e\u53f0\u8fd0\u884c\u8bb8\u53ef\u53ca\u5f53\u524d\u8fd0\u884c\u60c5\u51b5\u3002"
+  },
+  {
+    "en": "turns the sign-in task on or off. It runs once, about a minute after you sign in, and then exits. It re-applies the Block you used last: everything after Block Everything, only the overlay hooks after Block Overlay Hooks Only. Each Windows account that uses ZeroHook has its own.",
+    "zh": "\u5f00\u542f\u6216\u5173\u95ed\u767b\u5f55\u4efb\u52a1\u3002\u767b\u5f55\u7ea6\u4e00\u5206\u949f\u540e\u8fd0\u884c\u4e00\u6b21\u5e76\u9000\u51fa\uff0c\u91cd\u65b0\u5e94\u7528\u4e0a\u6b21\u62e6\u622a\u8303\u56f4\uff1a\u5168\u9762\u62e6\u622a\u6216\u4ec5\u8986\u76d6\u5c42 Hook\u3002\u4f7f\u7528 ZeroHook \u7684\u5404 Windows \u8d26\u6237\u62e5\u6709\u5404\u81ea\u4efb\u52a1\u3002"
+  },
+  {
+    "en": "a Deny (Read and Execute) permission for Everyone, so no program can load the file. The file itself isn't changed.",
+    "zh": "\u5411 Everyone \u6dfb\u52a0\u62d2\u7edd\u8bfb\u53d6\u548c\u6267\u884c\u7684\u6743\u9650\uff0c\u963b\u6b62\u7a0b\u5e8f\u52a0\u8f7d\u6587\u4ef6\u3002\u6587\u4ef6\u5185\u5bb9\u4e0d\u53d8\u3002"
+  },
+  {
+    "en": "marked as disabled in the registry.",
+    "zh": "\u5728\u6ce8\u518c\u8868\u4e2d\u6807\u8bb0\u4e3a\u7981\u7528\u3002"
+  },
+  {
+    "en": "background recording, the controller's Xbox button opening Game Bar, and Game Bar's 'Show tips when I start a game' popup are switched off. Windows Game Mode is never touched.",
+    "zh": "\u5173\u95ed\u540e\u53f0\u5f55\u5236\u3001\u901a\u8fc7\u63a7\u5236\u5668 Xbox \u6309\u94ae\u6253\u5f00 Game Bar \u53ca\u542f\u52a8\u6e38\u620f\u65f6\u7684\u63d0\u793a\u5f39\u7a97\u3002\u4e0d\u4fee\u6539 Windows \u6e38\u620f\u6a21\u5f0f\u3002"
+  },
+  {
+    "en": "set to Manual and stopped, so they no longer start with Windows. An app can still start them when you open it. Windows' telemetry service (DiagTrack, under Windows extras) is set to Disabled instead, because Windows would start it again otherwise.",
+    "zh": "\u8bbe\u4e3a\u624b\u52a8\u5e76\u505c\u6b62\uff0c\u4e0d\u518d\u968f Windows \u542f\u52a8\uff1b\u6253\u5f00\u5e94\u7528\u65f6\u4ecd\u53ef\u6309\u9700\u542f\u52a8\u3002Windows \u9065\u6d4b\u670d\u52a1 DiagTrack\uff08Windows \u9644\u52a0\u529f\u80fd\uff09\u5219\u8bbe\u4e3a\u7981\u7528\uff0c\u5426\u5219 Windows \u4f1a\u518d\u6b21\u542f\u52a8\u5b83\u3002"
+  },
+  {
+    "en": "switched off the way Task Manager does it. Startup shortcuts are moved to a backup folder.",
+    "zh": "\u91c7\u7528\u4efb\u52a1\u7ba1\u7406\u5668\u7684\u65b9\u5f0f\u5173\u95ed\u542f\u52a8\u9879\uff0c\u5c06\u542f\u52a8\u5feb\u6377\u65b9\u5f0f\u79fb\u81f3\u5907\u4efd\u76ee\u5f55\u3002"
+  },
+  {
+    "en": "disabled. These are vendor tasks, plus a few of Windows' own for the options that cover them.",
+    "zh": "\u7981\u7528\u5382\u5546\u4efb\u52a1\u53ca\u9009\u9879\u6d89\u53ca\u7684\u5c11\u91cf Windows \u81ea\u8eab\u4efb\u52a1\u3002"
+  },
+  {
+    "en": "set as policies. Unticking an option removes only what ZeroHook set. If your Windows build locks a setting, the log shows NOT AVAILABLE and ZeroHook tries again after the next Windows update.",
+    "zh": "\u4ee5\u7b56\u7565\u5f62\u5f0f\u8bbe\u7f6e\u3002\u53d6\u6d88\u52fe\u9009\u53ea\u79fb\u9664 ZeroHook \u8bbe\u7f6e\u7684\u5185\u5bb9\u3002\u5982\u679c Windows \u7248\u672c\u9501\u5b9a\u8bbe\u7f6e\uff0c\u65e5\u5fd7\u663e\u793a\u4e0d\u53ef\u7528\uff0cZeroHook \u5728\u4e0b\u6b21 Windows \u66f4\u65b0\u540e\u91cd\u8bd5\u3002"
+  },
+  {
+    "en": "Use Restore Selected... to put back just that item, then add it to the Exclusions List so Block Everything and Auto-Run leave it alone.",
+    "zh": "\u4f7f\u7528\u6062\u590d\u9009\u4e2d\u9879\u6062\u590d\u8be5\u9879\u76ee\uff0c\u7136\u540e\u52a0\u5165\u6392\u9664\u540d\u5355\uff0c\u4f7f\u5168\u9762\u62e6\u622a\u53ca\u81ea\u52a8\u8fd0\u884c\u4e0d\u518d\u5904\u7406\u5b83\u3002"
+  },
+  {
+    "en": "App updates, reinstalls and Steam launches can switch items on again. Auto-Run blocks them again about a minute after each sign-in, or click Block Everything again.",
+    "zh": "\u5e94\u7528\u66f4\u65b0\u3001\u91cd\u88c5\u548c Steam \u542f\u52a8\u53ef\u80fd\u91cd\u65b0\u542f\u7528\u9879\u76ee\u3002\u81ea\u52a8\u8fd0\u884c\u5728\u767b\u5f55\u7ea6\u4e00\u5206\u949f\u540e\u518d\u6b21\u62e6\u622a\uff0c\u4e5f\u53ef\u624b\u52a8\u518d\u6b21\u70b9\u51fb\u5168\u9762\u62e6\u622a\u3002"
+  },
+  {
+    "en": "Manual start means it no longer starts with Windows. A service that is already running may keep running until its app closes or Windows restarts, and an app you open can still start it.",
+    "zh": "\u624b\u52a8\u542f\u52a8\u8868\u793a\u670d\u52a1\u4e0d\u518d\u968f Windows \u81ea\u52a8\u542f\u52a8\u3002\u5df2\u8fd0\u884c\u670d\u52a1\u53ef\u80fd\u7ee7\u7eed\u8fd0\u884c\u81f3\u5e94\u7528\u5173\u95ed\u6216 Windows \u91cd\u542f\uff0c\u6253\u5f00\u5e94\u7528\u4e5f\u53ef\u80fd\u518d\u6b21\u542f\u52a8\u670d\u52a1\u3002"
+  },
+  {
+    "en": "Mostly smoother rather than faster: fewer frame-time spikes and better 1% lows, because nothing hooks into your game's frames and nothing polls your hardware in the background. Average FPS often barely changes. You also get RAM and CPU time back.",
+    "zh": "\u4e3b\u8981\u662f\u66f4\u6d41\u7545\u800c\u975e\u66f4\u5feb\uff1a\u51cf\u5c11\u5e27\u65f6\u95f4\u5cf0\u503c\u5e76\u6539\u5584 1% Low\uff0c\u56e0\u4e3a\u51cf\u5c11\u4e86\u6e38\u620f\u5e27\u7684 Hook \u53ca\u540e\u53f0\u786c\u4ef6\u8f6e\u8be2\u3002\u5e73\u5747\u5e27\u7387\u5f80\u5f80\u53d8\u5316\u5f88\u5c0f\uff0c\u540c\u65f6\u53ef\u91ca\u653e\u5185\u5b58\u548c CPU \u65f6\u95f4\u3002"
+  },
+  {
+    "en": "Only to check GitHub for updates (when it opens, if that option is on, or when you click Check for updates) and to download an update you install. Share System Scan and bug reports are saved on your PC and never uploaded.",
+    "zh": "\u4ec5\u5728\u542f\u52a8\u4e14\u5f00\u542f\u68c0\u67e5\u66f4\u65b0\u9009\u9879\u3001\u624b\u52a8\u68c0\u67e5\u66f4\u65b0\u65f6\u8054\u7cfb GitHub\uff0c\u4ee5\u53ca\u4e0b\u8f7d\u4f60\u5b89\u88c5\u7684\u66f4\u65b0\u3002\u7cfb\u7edf\u626b\u63cf\u548c\u9519\u8bef\u62a5\u544a\u4fdd\u5b58\u5728\u672c\u673a\uff0c\u4e0d\u4f1a\u81ea\u884c\u4e0a\u4f20\u3002"
+  },
+  {
+    "en": "Restore Everything puts everything ZeroHook blocked back the way it was before and turns Auto-Run off. What was already off before you used ZeroHook stays off, unless you tick the box in the Restore Everything window.",
+    "zh": "\u5168\u90e8\u6062\u590d\u5c06\u8fd8\u539f ZeroHook \u62e6\u622a\u7684\u6240\u6709\u9879\u76ee\u5e76\u5173\u95ed\u81ea\u52a8\u8fd0\u884c\u3002\u6b64\u524d\u5df2\u5173\u95ed\u7684\u9879\u76ee\u4fdd\u6301\u5173\u95ed\uff0c\u9664\u975e\u5728\u5168\u90e8\u6062\u590d\u7a97\u53e3\u52fe\u9009\u76f8\u5e94\u9009\u9879\u3002"
+  },
+  {
+    "en": "Many RGB devices only keep your lighting while their app runs. If your device has onboard memory (for example Corsair Device Memory Mode or Logitech On-Board Memory Mode), save your lighting there. Otherwise turn on RGB protector, or add the RGB app to the Exclusions List.",
+    "zh": "\u8bb8\u591a RGB \u8bbe\u5907\u53ea\u6709\u5e94\u7528\u8fd0\u884c\u65f6\u624d\u4fdd\u7559\u706f\u6548\u3002\u8bbe\u5907\u652f\u6301\u677f\u8f7d\u5185\u5b58\u65f6\uff08\u5982 Corsair Device Memory Mode \u6216 Logitech On-Board Memory Mode\uff09\uff0c\u5c06\u706f\u6548\u4fdd\u5b58\u81f3\u8bbe\u5907\u3002\u5426\u5219\u5f00\u542f RGB \u706f\u5149\u4fdd\u62a4\uff0c\u6216\u5c06 RGB \u5e94\u7528\u52a0\u5165\u6392\u9664\u540d\u5355\u3002"
+  },
+  {
+    "en": "Usually, yes. ZeroHook doesn't inject anything into games, and it doesn't edit or delete any file; it stops other programs' DLLs from loading. In rare cases a launcher's integrity check or an anti-cheat reacts to a blocked overlay DLL: restore that app's DLLs with Restore Selected... and add them to the Exclusions List.",
+    "zh": "\u901a\u5e38\u53ef\u4ee5\u517c\u5bb9\uff0c\u4f46\u5e76\u975e\u4fdd\u8bc1\u3002ZeroHook \u4e0d\u5411\u6e38\u620f\u6ce8\u5165\u4ee3\u7801\uff0c\u4e0d\u4fee\u6539\u6216\u5220\u9664\u76ee\u6807 DLL \u7684\u5185\u5bb9\uff0c\u800c\u662f\u963b\u6b62\u5176\u4ed6\u7a0b\u5e8f\u7684 DLL \u52a0\u8f7d\u3002\u5c11\u6570\u60c5\u51b5\u4e0b\u542f\u52a8\u5668\u5b8c\u6574\u6027\u68c0\u67e5\u6216\u53cd\u4f5c\u5f0a\u4f1a\u5bf9\u88ab\u62e6\u622a\u7684 DLL \u4f5c\u51fa\u53cd\u5e94\uff1a\u4f7f\u7528\u6062\u590d\u9009\u4e2d\u9879\u6062\u590d\u8be5\u5e94\u7528 DLL\uff0c\u5e76\u52a0\u5165\u6392\u9664\u540d\u5355\u3002"
+  },
+  {
+    "en": "So that screenshots, logs and reports don't give it away. Click %USERNAME% in a log or on the Defender Exclusions tab to show it, and click again to hide it. It's hidden again every time ZeroHook starts.",
+    "zh": "\u907f\u514d\u622a\u56fe\u3001\u65e5\u5fd7\u548c\u62a5\u544a\u6cc4\u9732\u7528\u6237\u540d\u3002\u70b9\u51fb\u65e5\u5fd7\u6216 Defender \u6392\u9664\u9879\u4e2d\u7684 %USERNAME% \u53ef\u663e\u793a\uff0c\u518d\u6b21\u70b9\u51fb\u9690\u85cf\u3002\u6bcf\u6b21\u542f\u52a8 ZeroHook \u65f6\u6062\u590d\u9690\u85cf\u3002"
+  },
+  {
+    "en": "When ZeroHook runs as another account than yours (see the next question), your name shows as %SIGNEDINUSER%.",
+    "zh": "ZeroHook \u4ee5\u5176\u4ed6\u8d26\u6237\u8fd0\u884c\u65f6\uff08\u89c1\u4e0b\u4e00\u4e2a\u95ee\u9898\uff09\uff0c\u5f53\u524d\u7528\u6237\u540d\u663e\u793a\u4e3a %SIGNEDINUSER%\u3002"
+  },
+  {
+    "en": "Windows doesn't allow that setting to be changed on your build, even for administrators. ZeroHook leaves it alone and tries again after the next Windows update. You can usually change it yourself in Windows Settings; for Widgets, ZeroHook then shows OFF IN WINDOWS SETTINGS and counts it as done.",
+    "zh": "\u5f53\u524d Windows \u7248\u672c\u4e0d\u5141\u8bb8\u4fee\u6539\u8be5\u8bbe\u7f6e\uff0c\u5373\u4f7f\u7ba1\u7406\u5458\u4e5f\u4e0d\u884c\u3002ZeroHook \u4fdd\u7559\u539f\u6837\uff0c\u4e0b\u6b21 Windows \u66f4\u65b0\u540e\u518d\u8bd5\u3002\u901a\u5e38\u53ef\u5728 Windows \u8bbe\u7f6e\u4e2d\u624b\u52a8\u4fee\u6539\uff1b\u5c0f\u7ec4\u4ef6\u5728\u8bbe\u7f6e\u4e2d\u5173\u95ed\u540e\uff0cZeroHook \u663e\u793a\u5df2\u5728 Windows \u8bbe\u7f6e\u5173\u95ed\u5e76\u8ba1\u4e3a\u5b8c\u6210\u3002"
+  },
+  {
+    "en": "Download ZeroHook only from its GitHub Releases page, where the full source is public. Code signing is being set up to reduce these warnings.",
+    "zh": "\u4ec5\u4ece\u53ef\u4fe1 GitHub Release \u4e0b\u8f7d ZeroHook\uff0c\u5e76\u6838\u67e5\u516c\u5f00\u6e90\u7801\u3002\u539f\u9879\u76ee\u6b63\u5728\u51c6\u5907\u4ee3\u7801\u7b7e\u540d\u4ee5\u51cf\u5c11\u6b64\u7c7b\u8b66\u544a\u3002"
+  },
+  {
+    "en": "That's a false positive. ZeroHook is a PowerShell script packed into an exe, and it changes services, startup entries and file permissions, which some antivirus programs treat as suspicious.",
+    "zh": "\u53ef\u80fd\u662f\u8bef\u62a5\uff0c\u4f46\u4e0d\u53ef\u4ec5\u51ed\u6b64\u8ba4\u5b9a\u5b89\u5168\u3002ZeroHook \u5c06 PowerShell \u811a\u672c\u6253\u5305\u8fdb EXE\uff0c\u5e76\u4fee\u6539\u670d\u52a1\u3001\u542f\u52a8\u9879\u53ca\u6587\u4ef6\u6743\u9650\uff0c\u90e8\u5206\u6740\u6bd2\u8f6f\u4ef6\u4f1a\u5c06\u8fd9\u4e9b\u884c\u4e3a\u89c6\u4e3a\u53ef\u7591\u3002"
+  },
+  {
+    "en": "Steam's shader-recording Vulkan layer, in games that use Vulkan (DirectX games that run through DXVK or VKD3D included).",
+    "zh": "Vulkan \u6e38\u620f\u4e2d\u7684 Steam \u7740\u8272\u5668\u8bb0\u5f55\u5c42\uff08\u5305\u62ec\u901a\u8fc7 DXVK \u6216 VKD3D \u8fd0\u884c\u7684 DirectX \u6e38\u620f\uff09\u3002"
+  },
+  {
+    "en": "in some launches Steam makes it run thousands of times every frame, which hurts 1% lows.",
+    "zh": "\u90e8\u5206\u542f\u52a8\u60c5\u51b5\u4e0b Steam \u6bcf\u5e27\u4f1a\u8c03\u7528\u5b83\u6570\u5343\u6b21\uff0c\u5f71\u54cd 1% Low\u3002"
+  },
+  {
+    "en": "Steam's shader pre-caches, which Steam still downloads. Click ? next to the option for the full explanation.",
+    "zh": "\u4fdd\u7559 Steam \u7ee7\u7eed\u4e0b\u8f7d\u7684\u7740\u8272\u5668\u9884\u7f13\u5b58\u3002\u70b9\u51fb\u9009\u9879\u65c1\u7684 ? \u67e5\u770b\u5b8c\u6574\u8bf4\u660e\u3002"
+  },
+  {
+    "en": "chat and Office keep working. If the Claude or ChatGPT app's local agent workspace or sandbox stops working, untick this.",
+    "zh": "\u804a\u5929\u53ca Office \u4ecd\u53ef\u5de5\u4f5c\u3002\u5982\u679c Claude \u6216 ChatGPT \u7684\u672c\u5730\u4ee3\u7406\u5de5\u4f5c\u533a\u6216\u6c99\u7bb1\u5931\u6548\uff0c\u8bf7\u53d6\u6d88\u52fe\u9009\u3002"
+  },
+  {
+    "en": "Firefox and Opera still update when you open them. Chrome and Edge stop checking in the background: open their About page to update them. Office updates from File > Account > Update Options. Dell Update, Dell Command | Update and SupportAssist need their Dell Client Management Service running: untick this before you use them. Leave this off on a laptop with anti-theft software.",
+    "zh": "Firefox \u548c Opera \u6253\u5f00\u65f6\u4ecd\u4f1a\u66f4\u65b0\u3002Chrome \u4e0e Edge \u505c\u6b62\u540e\u53f0\u68c0\u67e5\uff0c\u8bf7\u6253\u5f00\u5173\u4e8e\u9875\u9762\u66f4\u65b0\u3002Office \u53ef\u5728\u6587\u4ef6 > \u8d26\u6237 > \u66f4\u65b0\u9009\u9879\u66f4\u65b0\u3002Dell Update\u3001Dell Command Update \u548c SupportAssist \u9700\u8981 Dell Client Management Service \u8fd0\u884c\uff0c\u4f7f\u7528\u524d\u8bf7\u53d6\u6d88\u52fe\u9009\u3002\u6709\u9632\u76d7\u8f6f\u4ef6\u7684\u7b14\u8bb0\u672c\u5e94\u4fdd\u6301\u6b64\u9879\u5173\u95ed\u3002"
   }
 ]
 '@
@@ -22673,7 +24021,7 @@ function Add-Log {
         $Para.Inlines.Add((New-LogAppToggleLink -App $ToggleApp -Expanded:$ToggleExpanded))
     }
     if ($Badge -ne "") {
-        $RunBadge = New-Object System.Windows.Documents.Run($Badge)
+        $RunBadge = New-Object System.Windows.Documents.Run((Get-ZeroHookUiText $Badge))
         $RunBadge.FontWeight = [System.Windows.FontWeights]::Bold
         switch ($BadgeColor) {
             "Green"  { $RunBadge.Foreground = $BrushGreen }
@@ -22687,7 +24035,7 @@ function Add-Log {
         $Para.Inlines.Add($RunBadge)
     }
     if ($Message -ne "") {
-        $RunMsg = New-Object System.Windows.Documents.Run($Message)
+        $RunMsg = New-Object System.Windows.Documents.Run((Get-ZeroHookUiText $Message))
         switch ($MsgColor) {
             "Green"  { $RunMsg.Foreground = $BrushGreen }
             "Red"    { $RunMsg.Foreground = $BrushRed }
@@ -24252,8 +25600,8 @@ function Add-UiCard {
 # ON / OFF badge for option cards in the Guide
 function New-GuideStatePill {
     param([bool]$On)
-    if ($On) { return (New-UiPill "ON" "#14351F" $BrushGreen 56) }
-    return (New-UiPill "OFF" "#27272A" "#9CA3AF" 56)
+    if ($On) { return (New-UiPill (Get-ZeroHookUiText "ON") "#14351F" $BrushGreen 56) }
+    return (New-UiPill (Get-ZeroHookUiText "OFF") "#27272A" "#9CA3AF" 56)
 }
 
 # One line of a Guide card. The bullet, or the number of a line that starts with "1. ", has a column of its own, so a
@@ -24274,12 +25622,12 @@ function New-GuideLine {
     $lineTb = New-UiText -Text ""
     $lineTb.Inlines.Clear()
     if ($Term) {
-        $termRun = New-Object System.Windows.Documents.Run("$Term ")
+        $termRun = New-Object System.Windows.Documents.Run("$(Get-ZeroHookUiText $Term) ")
         $termRun.FontWeight = [System.Windows.FontWeights]::SemiBold
         $termRun.Foreground = Get-CachedBrush "#FFFFFF"
         [void]$lineTb.Inlines.Add($termRun)
     }
-    [void]$lineTb.Inlines.Add((New-Object System.Windows.Documents.Run($Text)))
+    [void]$lineTb.Inlines.Add((New-Object System.Windows.Documents.Run((Get-ZeroHookUiText $Text))))
     [System.Windows.Controls.Grid]::SetColumn($markTb, 0)
     [System.Windows.Controls.Grid]::SetColumn($lineTb, 1)
     [void]$grid.Children.Add($markTb)
@@ -24290,8 +25638,8 @@ function New-GuideLine {
 # A card in the Guide. One line is shown as a paragraph, more lines as a bulleted (or numbered) list.
 function Add-GuideCard {
     param($Panel, [string]$Title, [string[]]$Lines, [string]$Detail = "", [object]$Pill = $null)
-    $body = Add-UiCard -Panel $Panel -Title $Title -Pill $Pill
-    if (@($Lines).Count -eq 1) { [void]$body.Children.Add((New-UiText -Text $Lines[0] -Margin "0,4,0,0")) }
+    $body = Add-UiCard -Panel $Panel -Title (Get-ZeroHookUiText $Title) -Pill $Pill
+    if (@($Lines).Count -eq 1) { [void]$body.Children.Add((New-UiText -Text (Get-ZeroHookUiText $Lines[0]) -Margin "0,4,0,0")) }
     else { foreach ($line in $Lines) { [void]$body.Children.Add((New-GuideLine -Text $line)) } }
     if ($Detail) { [void]$body.Children.Add((New-UiText -Text $Detail -Color "#9CA3AF" -Size 11.5 -Mono -Margin "0,8,0,0")) }
 }
@@ -24299,7 +25647,7 @@ function Add-GuideCard {
 # A card whose lines each start with a term in bold. $Pairs holds each term followed by its text.
 function Add-GuideTerms {
     param($Panel, [string]$Title, [string[]]$Pairs, [string]$Detail = "", [object]$Pill = $null)
-    $body = Add-UiCard -Panel $Panel -Title $Title -Pill $Pill
+    $body = Add-UiCard -Panel $Panel -Title (Get-ZeroHookUiText $Title) -Pill $Pill
     for ($i = 0; $i + 1 -lt $Pairs.Count; $i += 2) { [void]$body.Children.Add((New-GuideLine -Term $Pairs[$i] -Text $Pairs[$i + 1])) }
     if ($Detail) { [void]$body.Children.Add((New-UiText -Text $Detail -Color "#9CA3AF" -Size 11.5 -Mono -Margin "0,8,0,0")) }
 }
@@ -24307,7 +25655,7 @@ function Add-GuideTerms {
 # The line at the top of a Guide tab that says what the tab is for
 function Add-GuideIntro {
     param($Panel, [string]$Text)
-    [void]$Panel.Children.Add((New-UiText -Text $Text -Color "#9CA3AF" -Size 12.5 -Margin "2,0,6,12"))
+    [void]$Panel.Children.Add((New-UiText -Text (Get-ZeroHookUiText $Text) -Color "#9CA3AF" -Size 12.5 -Margin "2,0,6,12"))
 }
 
 function Show-AboutInfoWindow {
@@ -30943,7 +32291,7 @@ function Refresh-PcHealthCheckTab {
         $pill.Padding = [System.Windows.Thickness]::new(8, 2, 8, 2)
         [System.Windows.Controls.DockPanel]::SetDock($pill, [System.Windows.Controls.Dock]::Right)
         $pTxt = New-Object System.Windows.Controls.TextBlock
-        $pTxt.Text = $it.Status
+        $pTxt.Text = (Get-ZeroHookUiText $it.Status)
         $pTxt.FontSize = 11.5
         $pTxt.FontWeight = [System.Windows.FontWeights]::SemiBold
         $pTxt.Foreground = Get-CachedBrush $pillFg
@@ -30951,7 +32299,7 @@ function Refresh-PcHealthCheckTab {
         [void]$hdr.Children.Add($pill)
 
         $tTxt = New-Object System.Windows.Controls.TextBlock
-        $tTxt.Text = $it.Title
+        $tTxt.Text = (Get-ZeroHookUiText $it.Title)
         $tTxt.FontSize = 13.5
         $tTxt.FontWeight = [System.Windows.FontWeights]::Bold
         $tTxt.Foreground = Get-CachedBrush "#FFFFFF"
@@ -30960,7 +32308,7 @@ function Refresh-PcHealthCheckTab {
         [void]$st.Children.Add($hdr)
 
         $sTxt = New-Object System.Windows.Controls.TextBlock
-        $sTxt.Text = (Hide-Username $it.Summary)
+        $sTxt.Text = (Get-ZeroHookUiText (Hide-Username $it.Summary))
         $sTxt.FontSize = 12
         $sTxt.Foreground = Get-CachedBrush "#F4F4F5"
         $sTxt.TextWrapping = [System.Windows.TextWrapping]::Wrap
@@ -30969,7 +32317,7 @@ function Refresh-PcHealthCheckTab {
 
         if ($it.Tip) {
             $tipTxt = New-Object System.Windows.Controls.TextBlock
-            $tipTxt.Text = $it.Tip
+            $tipTxt.Text = (Get-ZeroHookUiText $it.Tip)
             $tipTxt.FontSize = 11.5
             $tipTxt.Foreground = Get-CachedBrush "#A1A1AA"
             $tipTxt.TextWrapping = [System.Windows.TextWrapping]::Wrap
@@ -33945,7 +35293,7 @@ function Start-UiProgress {
     param([string]$Text, [int]$Total = 0)
     $Script:UiBusy = $true
     try {
-        $TxtProgress.Text = $Text
+        $TxtProgress.Text = (Get-ZeroHookUiText $Text)
         $PrgAction.IsIndeterminate = ($Total -le 0)
         $PrgAction.Maximum = [Math]::Max(1, $Total)
         $PrgAction.Value = 0
@@ -33998,6 +35346,7 @@ function Set-UiProgressTotal {
 function Step-UiProgress {
     param([string]$Text, [int]$Done = -1, [switch]$NoCount)
     if (-not $Script:UiBusy) { return }
+    $Text = Get-ZeroHookUiText $Text
     if ($Done -ge 0) { $PrgAction.Value = [Math]::Min($Done, $PrgAction.Maximum) }
     $TxtProgress.Text = if ($NoCount -or $PrgAction.IsIndeterminate) { $Text } else { "$Text  ($([int]$PrgAction.Value + 1) / $([int]$PrgAction.Maximum))" }
     if ($Script:DefProgressShown) {
@@ -34022,6 +35371,7 @@ function Invoke-UiProgressYield {
 function Set-UiProgressWaiting {
     param([string]$Text)
     if (-not $Script:UiBusy) { return }
+    $Text = Get-ZeroHookUiText $Text
     $PrgAction.IsIndeterminate = $true
     $TxtProgress.Text = $Text
     if ($Script:DefProgressShown) {
