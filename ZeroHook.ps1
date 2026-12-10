@@ -6672,7 +6672,7 @@ function Get-BugReportText {
     Step-BugReportProgress -Text "Writing the report" -Done 7
     $now = Get-Date
     $report = @(
-        "=== ZeroHook Bug Report ==="
+        (Get-ZeroHookUiText '=== ZeroHook Bug Report ===')
         "App: ZeroHook (Made by: GS | Build: $AppBuildLabel)"
         "SessionId: $Script:SessionId | RunMode: $($envInfo.Mode) | Debug: $(Get-DebugStateText)"
         "PreviousSession: $Script:PreviousSessionNote"
@@ -6698,27 +6698,27 @@ function Get-BugReportText {
         "Game Mode: $gameModeText"
         if ($msiReportLine) { "MsiMode: $msiReportLine" }
         "SessionIssues: Errors=$Script:SessionErrorCount | Warnings=$Script:SessionWarnCount"
-        if ($pcHealthReportLines.Count -gt 0) { "--- PC Health Check (last run this session) ---`r`n" + ($pcHealthReportLines -join "`r`n") }
-        if ($dpcReportText) { "--- DPC & Latency Check (last run this session) ---`r`n" + $dpcReportText }
-        "--- Live DLL Hooks ---"
+        if ($pcHealthReportLines.Count -gt 0) { (Get-ZeroHookUiText '--- PC Health Check (last run this session) ---') + "`r`n" + ($pcHealthReportLines -join "`r`n") }
+        if ($dpcReportText) { (Get-ZeroHookUiText '--- DPC & Latency Check (last run this session) ---') + "`r`n" + $dpcReportText }
+        (Get-ZeroHookUiText '--- Live DLL Hooks ---')
         ($liveHookLines -join "`r`n")
-        "--- Windows Errors (crashes, freezes, driver errors; last 3 days) ---"
+        (Get-ZeroHookUiText '--- Windows Errors (crashes, freezes, driver errors; last 3 days) ---')
         ($problemLines -join "`r`n")
-        "--- Windows Defender exclusions added through ZeroHook ($(@($defenderData.Managed).Count)) ---"
+        ((Get-ZeroHookUiText '--- Windows Defender exclusions added through ZeroHook ({0}) ---') -f @($defenderData.Managed).Count)
         $(if (@($defenderData.Managed).Count) { $defenderData.Managed -join "`r`n" } else { "None." })
-        "--- Changes made by ZeroHook ($($journalLines.Count) of $journalTotal, newest last) ---"
+        ((Get-ZeroHookUiText '--- Changes made by ZeroHook ({0} of {1}, newest last) ---') -f $journalLines.Count, $journalTotal)
         $(if ($journalLines.Count) { $journalLines -join "`r`n" } else { "None recorded yet." })
-        "--- Errors & Warnings in the logs, grouped (most recent first) ---"
+        (Get-ZeroHookUiText '--- Errors & Warnings in the logs, grouped (most recent first) ---')
         ($groupedIssues -join "`r`n")
-        "--- Recent clicks this session ($($clicks.Count)) ---"
+        ((Get-ZeroHookUiText '--- Recent clicks this session ({0}) ---') -f $clicks.Count)
         $(if ($clicks.Count) { $clicks -join "`r`n" } else { "None." })
-        "--- Errors & Warnings This Session ($($sessionIssues.Count) lines) ---"
+        ((Get-ZeroHookUiText '--- Errors & Warnings This Session ({0} lines) ---') -f $sessionIssues.Count)
         ($sessionIssues -join "`r`n")
-        "--- Last Auto-Run ($($lastRun.Lines.Count) lines) ---"
+        ((Get-ZeroHookUiText '--- Last Auto-Run ({0} lines) ---') -f $lastRun.Lines.Count)
         ($lastRun.Lines -join "`r`n")
-        "--- Recent Log ($($recentLines.Count) of $($allLines.Count) lines) ---"
+        ((Get-ZeroHookUiText '--- Recent Log ({0} of {1} lines) ---') -f $recentLines.Count, $allLines.Count)
         ($recentLines -join "`r`n")
-        "=== End Report ==="
+        (Get-ZeroHookUiText '=== End Report ===')
     ) -join "`r`n"
 
     # Older log lines may predate the current masking rules; mask the whole report once more
@@ -10666,6 +10666,438 @@ function Get-ZeroHookUiText {
   {
     "en": "Baseline saved: {0} ({1}, {2}s) - future runs compare against it",
     "zh": "\u57fa\u7ebf\u5df2\u4fdd\u5b58\uff1a{0}\uff08{1}\uff0c{2} \u79d2\uff09- \u540e\u7eed\u68c0\u6d4b\u5c06\u4e0e\u6b64\u57fa\u7ebf\u6bd4\u8f83"
+  },
+  {
+    "en": "It is on Windows' game list: Windows recognised it by itself.",
+    "zh": "Windows \u5df2\u81ea\u52a8\u8bc6\u522b\u6b64\u7a0b\u5e8f\uff0c\u5e76\u5c06\u5b83\u5217\u5165\u6e38\u620f\u5217\u8868\u3002"
+  },
+  {
+    "en": "It is on Windows' game list: ZeroHook added it.",
+    "zh": "ZeroHook \u5df2\u5c06\u6b64\u7a0b\u5e8f\u52a0\u5165 Windows \u6e38\u620f\u5217\u8868\u3002"
+  },
+  {
+    "en": "It is on Windows' game list: added with Game Bar or another tool.",
+    "zh": "\u6b64\u7a0b\u5e8f\u5df2\u901a\u8fc7\u6e38\u620f\u680f\u6216\u5176\u4ed6\u5de5\u5177\u52a0\u5165 Windows \u6e38\u620f\u5217\u8868\u3002"
+  },
+  {
+    "en": "It is an Xbox app game, which Windows knows from the app.",
+    "zh": "Windows \u5df2\u901a\u8fc7 Xbox \u5e94\u7528\u8bc6\u522b\u51fa\u8fd9\u6b3e\u6e38\u620f\u3002"
+  },
+  {
+    "en": "It isn't on Windows' game list, so Windows shouldn't turn Game Mode on for it.",
+    "zh": "\u6b64\u7a0b\u5e8f\u672a\u5217\u5165 Windows \u6e38\u620f\u5217\u8868\uff0cWindows \u901a\u5e38\u4e0d\u4f1a\u4e3a\u5b83\u542f\u7528\u6e38\u620f\u6a21\u5f0f\u3002"
+  },
+  {
+    "en": "Windows doesn't give ZeroHook this program's path (it is protected), so its place on Windows' game list can't be looked up.",
+    "zh": "\u6b64\u7a0b\u5e8f\u53d7\u4fdd\u62a4\uff0cWindows \u672a\u63d0\u4f9b\u8def\u5f84\uff0c\u65e0\u6cd5\u67e5\u8be2\u5b83\u662f\u5426\u5728\u6e38\u620f\u5217\u8868\u4e2d\u3002"
+  },
+  {
+    "en": "ZeroHook couldn't read where it stands on Windows' game list.",
+    "zh": "\u65e0\u6cd5\u8bfb\u53d6\u6b64\u7a0b\u5e8f\u5728 Windows \u6e38\u620f\u5217\u8868\u4e2d\u7684\u72b6\u6001\u3002"
+  },
+  {
+    "en": "NOT ON",
+    "zh": "\u672a\u542f\u7528"
+  },
+  {
+    "en": "IN FRONT WITHOUT IT",
+    "zh": "\u524d\u53f0\u8fd0\u884c\u65f6\u672a\u542f\u7528"
+  },
+  {
+    "en": "Game Mode is switched off in Windows: Settings > Gaming > Game Mode.",
+    "zh": "Windows \u6e38\u620f\u6a21\u5f0f\u5df2\u5173\u95ed\uff0c\u53ef\u5728\u201c\u8bbe\u7f6e > \u6e38\u620f > \u6e38\u620f\u6a21\u5f0f\u201d\u4e2d\u5f00\u542f\u3002"
+  },
+  {
+    "en": "It isn't on Windows' game list.",
+    "zh": "\u6b64\u7a0b\u5e8f\u4e0d\u5728 Windows \u6e38\u620f\u5217\u8868\u4e2d\u3002"
+  },
+  {
+    "en": "OFF IN WINDOWS",
+    "zh": "Windows \u5df2\u5173\u95ed\u6e38\u620f\u6a21\u5f0f"
+  },
+  {
+    "en": "Game Mode is switched off in Windows (Settings > Gaming > Game Mode), so no game gets it.",
+    "zh": "Windows \u6e38\u620f\u6a21\u5f0f\u5df2\u5173\u95ed\uff0c\u6240\u6709\u6e38\u620f\u5747\u65e0\u6cd5\u4f7f\u7528\u3002\u53ef\u5728\u201c\u8bbe\u7f6e > \u6e38\u620f > \u6e38\u620f\u6a21\u5f0f\u201d\u4e2d\u5f00\u542f\u3002"
+  },
+  {
+    "en": "This version of Windows doesn't tell ZeroHook whether Game Mode is on.",
+    "zh": "\u6b64\u7248\u672c\u7684 Windows \u65e0\u6cd5\u5411 ZeroHook \u63d0\u4f9b\u6e38\u620f\u6a21\u5f0f\u72b6\u6001\u3002"
+  },
+  {
+    "en": "Switch to the game now: it has to be the window in front for ZeroHook to see Game Mode.",
+    "zh": "\u8bf7\u5207\u6362\u5230\u6e38\u620f\u7a97\u53e3\u3002\u6e38\u620f\u5728\u524d\u53f0\u65f6\uff0cZeroHook \u624d\u80fd\u68c0\u6d4b\u6e38\u620f\u6a21\u5f0f\u3002"
+  },
+  {
+    "en": "To check whether Game Mode really turns on, click Start watching and switch to the game: it has to be the window in front for ZeroHook to see it.",
+    "zh": "\u70b9\u51fb\u201c\u5f00\u59cb\u76d1\u6d4b\u201d\uff0c\u7136\u540e\u5207\u6362\u5230\u6e38\u620f\u7a97\u53e3\u3002\u6e38\u620f\u5728\u524d\u53f0\u65f6\uff0cZeroHook \u624d\u80fd\u68c0\u6d4b\u662f\u5426\u542f\u7528\u4e86\u6e38\u620f\u6a21\u5f0f\u3002"
+  },
+  {
+    "en": "NOT ON THE LIST",
+    "zh": "\u672a\u5217\u5165\u6e38\u620f\u5217\u8868"
+  },
+  {
+    "en": "UNKNOWN",
+    "zh": "\u672a\u77e5"
+  },
+  {
+    "en": "No PCI GPU, network, storage, USB or audio controllers could be enumerated.",
+    "zh": "\u672a\u80fd\u679a\u4e3e\u5230 PCI \u663e\u5361\u3001\u7f51\u7edc\u3001\u5b58\u50a8\u3001USB \u6216\u97f3\u9891\u63a7\u5236\u5668\u3002"
+  },
+  {
+    "en": "WORTH CHECKING (READ-ONLY)",
+    "zh": "\u5efa\u8bae\u68c0\u67e5\uff08\u53ea\u8bfb\uff09"
+  },
+  {
+    "en": "PC Diagnostics is read-only - ZeroHook never modifies PCI interrupt settings.",
+    "zh": "\u7535\u8111\u8bca\u65ad\u4ec5\u4f9b\u67e5\u770b\u3002ZeroHook \u4e0d\u4f1a\u4fee\u6539 PCI \u4e2d\u65ad\u8bbe\u7f6e\u3002"
+  },
+  {
+    "en": "All MSI-capable GPU, network, storage, USB and audio controllers are using Message-Signaled Interrupts with no single-core affinity conflicts.",
+    "zh": "\u6240\u6709\u652f\u6301 MSI \u7684\u663e\u5361\u3001\u7f51\u7edc\u3001\u5b58\u50a8\u3001USB \u548c\u97f3\u9891\u63a7\u5236\u5668\u5747\u5728\u4f7f\u7528\u6d88\u606f\u4fe1\u53f7\u4e2d\u65ad\uff0c\u672a\u53d1\u73b0\u7ed1\u5b9a\u5230\u540c\u4e00 CPU \u6838\u5fc3\u7684\u51b2\u7a81\u3002"
+  },
+  {
+    "en": "Could not save DPC baseline.",
+    "zh": "\u65e0\u6cd5\u4fdd\u5b58 DPC \u57fa\u7ebf\u3002"
+  },
+  {
+    "en": "Saved DPC baseline cleared.",
+    "zh": "\u5df2\u6e05\u9664\u4fdd\u5b58\u7684 DPC \u57fa\u7ebf\u3002"
+  },
+  {
+    "en": "  [FTH CLEARED] ",
+    "zh": "  [\u5df2\u6e05\u9664 FTH] "
+  },
+  {
+    "en": "Fault Tolerant Heap list cleared. Restart the game for it to run at full speed again.",
+    "zh": "\u5df2\u6e05\u9664\u5bb9\u9519\u5806\u5217\u8868\u3002\u8bf7\u91cd\u65b0\u542f\u52a8\u6e38\u620f\u4ee5\u6062\u590d\u6b63\u5e38\u901f\u5ea6\u3002"
+  },
+  {
+    "en": "FTH list cleared. Restart any affected game for it to run at full speed again.",
+    "zh": "\u5df2\u6e05\u9664\u5bb9\u9519\u5806\u5217\u8868\u3002\u8bf7\u91cd\u65b0\u542f\u52a8\u53d7\u5f71\u54cd\u7684\u6e38\u620f\u4ee5\u6062\u590d\u6b63\u5e38\u901f\u5ea6\u3002"
+  },
+  {
+    "en": "CLEARED",
+    "zh": "\u5df2\u6e05\u9664"
+  },
+  {
+    "en": "SWITCH TO THE GAME",
+    "zh": "\u8bf7\u5207\u6362\u5230\u6e38\u620f"
+  },
+  {
+    "en": "START WATCHING TO CHECK",
+    "zh": "\u5f00\u59cb\u76d1\u6d4b\u4ee5\u68c0\u67e5\u72b6\u6001"
+  },
+  {
+    "en": "XBOX APP GAME",
+    "zh": "Xbox \u5e94\u7528\u6e38\u620f"
+  },
+  {
+    "en": "ON THE LIST",
+    "zh": "\u5df2\u5217\u5165\u6e38\u620f\u5217\u8868"
+  },
+  {
+    "en": "{0} If it was added while the game was running, restart the game.",
+    "zh": "{0} \u5982\u679c\u662f\u5728\u6e38\u620f\u8fd0\u884c\u671f\u95f4\u52a0\u5165\u5217\u8868\u7684\uff0c\u8bf7\u91cd\u65b0\u542f\u52a8\u6e38\u620f\u3002"
+  },
+  {
+    "en": "NOT ON. {0} was in front for {1} seconds and Windows didn't switch to Game Mode. {2}",
+    "zh": "\u672a\u542f\u7528\u3002{0} \u5df2\u5728\u524d\u53f0\u8fd0\u884c {1} \u79d2\uff0cWindows \u4ecd\u672a\u5207\u6362\u5230\u6e38\u620f\u6a21\u5f0f\u3002{2}"
+  },
+  {
+    "en": " It was on at {0}.",
+    "zh": " \u4e0a\u6b21\u542f\u7528\u65f6\u95f4\u4e3a {0}\u3002"
+  },
+  {
+    "en": "LAST SEEN {0}",
+    "zh": "\u4e0a\u6b21\u68c0\u6d4b\u65f6\u95f4 {0}"
+  },
+  {
+    "en": "ON. Windows was in Game Mode with {0} in front, last seen at {1}.",
+    "zh": "\u5df2\u542f\u7528\u3002\u4e0a\u6b21\u68c0\u6d4b\u5230 {0} \u5728\u524d\u53f0\u8fd0\u884c\u4e14 Windows \u6e38\u620f\u6a21\u5f0f\u5df2\u542f\u7528\u7684\u65f6\u95f4\u4e3a {1}\u3002"
+  },
+  {
+    "en": "Added to Windows' game list. If Game Mode doesn't turn on, restart the game: Windows may read its list only when a game starts. {0}",
+    "zh": "\u5df2\u52a0\u5165 Windows \u6e38\u620f\u5217\u8868\u3002\u5982\u679c\u6e38\u620f\u6a21\u5f0f\u672a\u542f\u7528\uff0c\u8bf7\u91cd\u65b0\u542f\u52a8\u6e38\u620f\u3002Windows \u53ef\u80fd\u53ea\u5728\u6e38\u620f\u542f\u52a8\u65f6\u8bfb\u53d6\u5217\u8868\u3002{0}"
+  },
+  {
+    "en": "You have v{0}.",
+    "zh": "\u5f53\u524d\u7248\u672c\u4e3a v{0}\u3002"
+  },
+  {
+    "en": "Saved baseline ({0}). Run a check after changing your driver to compare.",
+    "zh": "\u5df2\u4fdd\u5b58\u57fa\u7ebf\uff08{0}\uff09\u3002\u66f4\u6362\u9a71\u52a8\u540e\u53ef\u518d\u6b21\u68c0\u6d4b\u5e76\u6bd4\u8f83\u7ed3\u679c\u3002"
+  },
+  {
+    "en": "Reading settings and Auto-Run",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u8bbe\u7f6e\u548c\u81ea\u52a8\u8fd0\u884c\u914d\u7f6e"
+  },
+  {
+    "en": "Reading your PC's details",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u7535\u8111\u4fe1\u606f"
+  },
+  {
+    "en": "Reading options, Windows Defender and changes",
+    "zh": "\u6b63\u5728\u8bfb\u53d6\u9009\u9879\u3001Windows Defender \u72b6\u6001\u548c\u66f4\u6539\u8bb0\u5f55"
+  },
+  {
+    "en": "Grouping errors in the logs",
+    "zh": "\u6b63\u5728\u5f52\u7c7b\u65e5\u5fd7\u4e2d\u7684\u9519\u8bef"
+  },
+  {
+    "en": "Reading ZeroHook's log",
+    "zh": "\u6b63\u5728\u8bfb\u53d6 ZeroHook \u65e5\u5fd7"
+  },
+  {
+    "en": "Checking live DLL hooks",
+    "zh": "\u6b63\u5728\u68c0\u67e5\u5b9e\u65f6 DLL \u6302\u94a9"
+  },
+  {
+    "en": "Writing the report",
+    "zh": "\u6b63\u5728\u751f\u6210\u62a5\u544a"
+  },
+  {
+    "en": "NEW",
+    "zh": "\u65b0\u589e"
+  },
+  {
+    "en": "IMPROVED",
+    "zh": "\u6539\u8fdb"
+  },
+  {
+    "en": "FIXED",
+    "zh": "\u4fee\u590d"
+  },
+  {
+    "en": "GAME MODE - {0}",
+    "zh": "\u6e38\u620f\u6a21\u5f0f - {0}"
+  },
+  {
+    "en": "=== ZeroHook Bug Report ===",
+    "zh": "=== ZeroHook \u6545\u969c\u62a5\u544a ==="
+  },
+  {
+    "en": "--- Live DLL Hooks ---",
+    "zh": "--- \u5b9e\u65f6 DLL \u6302\u94a9 ---"
+  },
+  {
+    "en": "--- Windows Errors (crashes, freezes, driver errors; last 3 days) ---",
+    "zh": "--- \u6700\u8fd1 3 \u5929\u7684 Windows \u9519\u8bef\uff08\u5d29\u6e83\u3001\u5361\u6b7b\u548c\u9a71\u52a8\u9519\u8bef\uff09---"
+  },
+  {
+    "en": "--- Errors & Warnings in the logs, grouped (most recent first) ---",
+    "zh": "--- \u65e5\u5fd7\u4e2d\u7684\u9519\u8bef\u548c\u8b66\u544a\uff08\u5206\u7ec4\u663e\u793a\uff0c\u6700\u65b0\u5728\u524d\uff09---"
+  },
+  {
+    "en": "=== End Report ===",
+    "zh": "=== \u62a5\u544a\u7ed3\u675f ==="
+  },
+  {
+    "en": "Selected-items Auto-Run mode ('Keep only my N blocked items'): if you use Block Selected... (instead of Block Everything) and click Auto-Run: OFF, ZeroHook now asks whether Auto-Run should re-apply only your blocked items or everything under your ticked options. Choosing 'Keep only my N blocked items' stores a per-account selection (AutoRunSelectedIds) that both ZeroHook_AutoBlock and ZeroHook_LauncherReapply honor (surviving versioned launcher folder rotations across Steam, EA app, Epic / EOS, Discord, GOG Galaxy and Corsair iCUE), and updates automatically whenever you use Block Selected... or Restore Selected.... Block Everything and Block Overlay Hooks Only keep working as before.",
+    "zh": "\u81ea\u52a8\u8fd0\u884c\u65b0\u589e\u201c\u4ec5\u4fdd\u7559\u6211\u62e6\u622a\u7684 N \u9879\u201d\u3002\u4f7f\u7528\u201c\u62e6\u622a\u6240\u9009\u9879\u201d\u540e\u5f00\u542f\u81ea\u52a8\u8fd0\u884c\uff0c\u53ef\u9009\u62e9\u4ec5\u91cd\u65b0\u5e94\u7528\u5df2\u9009\u9879\uff0c\u6216\u91cd\u65b0\u5e94\u7528\u6240\u6709\u5df2\u52fe\u9009\u7684\u9009\u9879\u3002\u9009\u62e9\u6309\u8d26\u6237\u4fdd\u5b58\uff0c\u767b\u5f55\u548c\u542f\u52a8\u5668\u4efb\u52a1\u90fd\u4f1a\u9075\u5faa\u6b64\u8bbe\u7f6e\uff0c\u5373\u4f7f\u542f\u52a8\u5668\u56e0\u5347\u7ea7\u66f4\u6362\u76ee\u5f55\u4e5f\u6709\u6548\u3002\u62e6\u622a\u6216\u6062\u590d\u6240\u9009\u9879\u4f1a\u81ea\u52a8\u66f4\u65b0\u9009\u62e9\u3002\u201c\u5168\u90e8\u62e6\u622a\u201d\u548c\u201c\u4ec5\u62e6\u622a\u8986\u76d6\u5c42\u6302\u94a9\u201d\u7684\u884c\u4e3a\u4fdd\u6301\u539f\u6837\u3002"
+  },
+  {
+    "en": "PC Health Check - GPU & NVMe PCIe link checks and Dual-CCD Ryzen X3D core parking (now 14 cards + 1 automatic X3D card): added separate GPU PCIe link and NVMe PCIe link cards (reading negotiated/max PCIe lane width and generation via Windows SetupAPI and resolving NVMe SSD model names via cfgmgr32.dll, catching x8/x4/x2/x1 lane drops or slower M.2 slots), plus an automatic Ryzen X3D core parking card on dual-CCD Ryzen 9 X3D CPUs (7900X3D/7950X3D/9900X3D/9950X3D/9950X3D2/7945HX3D) verifying amd3dvcacheSvc, AMD PPM driver, Windows Balanced power plan and Game Mode.",
+    "zh": "\u7535\u8111\u5065\u5eb7\u68c0\u67e5\u65b0\u589e GPU \u548c NVMe PCIe \u94fe\u8def\u5361\u7247\uff0c\u663e\u793a\u5f53\u524d\u53ca\u6700\u5927\u901a\u9053\u5bbd\u5ea6\u3001\u4ee3\u9645\u548c NVMe \u578b\u53f7\uff0c\u53ef\u53d1\u73b0\u901a\u9053\u964d\u7ea7\u6216\u8f83\u6162\u7684 M.2 \u63d2\u69fd\u3002\u73b0\u6709 14 \u5f20\u5e38\u89c4\u5361\u7247\uff1b\u53cc CCD Ryzen 9 X3D \u8fd8\u4f1a\u663e\u793a\u6838\u5fc3\u505c\u653e\u5361\u7247\uff0c\u68c0\u67e5 amd3dvcacheSvc\u3001AMD PPM \u9a71\u52a8\u3001\u5e73\u8861\u7535\u6e90\u8ba1\u5212\u53ca\u6e38\u620f\u6a21\u5f0f\u3002"
+  },
+  {
+    "en": "DPC & Latency Check - GPU driver version, saved Baseline Compare & offline Plain-English Summary: records the installed GPU and driver version in every report header, adds Save as baseline / Clear baseline (dpc-baseline.json) so later runs append Section 7 (Comparison vs Saved Baseline) comparing timer wake-up jitter, nvlddmkm.sys / amdkmdag.sys / igdkmd*.sys and dxgkrnl.sys deltas before and after driver updates, and appends Section 6 (Plain-English Summary) naming any drivers spiking >= 250 us with actionable fixes/tweaks (aligned with the top summary cards and cleanly wrapped to fit narrower windows).",
+    "zh": "DPC \u4e0e\u5ef6\u8fdf\u68c0\u6d4b\u5728\u62a5\u544a\u4e2d\u8bb0\u5f55 GPU \u53ca\u9a71\u52a8\u7248\u672c\uff0c\u53ef\u4fdd\u5b58\u6216\u6e05\u9664\u57fa\u7ebf\uff08dpc-baseline.json\uff09\u3002\u7b2c 7 \u8282\u5bf9\u6bd4\u9a71\u52a8\u66f4\u65b0\u524d\u540e\u7684\u5b9a\u65f6\u5668\u5524\u9192\u6296\u52a8\u3001GPU \u9a71\u52a8\u53ca dxgkrnl.sys \u7684\u5ef6\u8fdf\u53d8\u5316\u3002\u7b2c 6 \u8282\u5217\u51fa\u5cf0\u503c\u8fbe\u5230 250 \u5fae\u79d2\u7684\u9a71\u52a8\u53ca\u5904\u7406\u5efa\u8bae\uff0c\u4e0e\u9876\u90e8\u6458\u8981\u5361\u7247\u4e00\u81f4\uff0c\u652f\u6301\u7a84\u7a97\u53e3\u6362\u884c\u3002"
+  },
+  {
+    "en": "On-demand Shader Cache Cleaner (Diagnostics -> TOOLS): safely scans and clears DirectX (D3DSCache), NVIDIA (DXCache, GLCache, OptixCache / ComputeCache / NV_Cache), AMD (DxCache / DxcCache / GLCache / VkCache), Intel (ShaderCache), and optional (unticked by default) Steam steamapps\\shadercache folders after GPU driver updates or stutter - rejecting symlinks/reparse points, preserving root folders, skipping locked files gracefully and logging to zerohook-changes.log.",
+    "zh": "\u201c\u8bca\u65ad > \u5de5\u5177\u201d\u65b0\u589e\u7740\u8272\u5668\u7f13\u5b58\u6e05\u7406\uff0c\u53ef\u626b\u63cf\u548c\u6e05\u7406 DirectX\u3001NVIDIA\u3001AMD\u3001Intel \u7f13\u5b58\uff0c\u4ee5\u53ca\u9ed8\u8ba4\u672a\u9009\u4e2d\u7684 Steam \u7740\u8272\u5668\u7f13\u5b58\u3002\u5de5\u5177\u4f1a\u6392\u9664\u7b26\u53f7\u94fe\u63a5\u548c\u91cd\u89e3\u6790\u70b9\u3001\u4fdd\u7559\u6839\u76ee\u5f55\u3001\u8df3\u8fc7\u9501\u5b9a\u6587\u4ef6\uff0c\u5e76\u5c06\u64cd\u4f5c\u5199\u5165 zerohook-changes.log\u3002"
+  },
+  {
+    "en": "Live DLL Hooks - read-only process runtime health checks: automatically checks the selected game's Windows priority class, Efficiency Mode (EcoQoS power throttling), live system timer resolution (NtQueryTimerResolution), and AppCompatFlags\\Layers (Fullscreen Optimizations disabled, legacy compatibility shims, DPI overrides) - works even on kernel anti-cheat protected games.",
+    "zh": "\u5b9e\u65f6 DLL \u6302\u94a9\u65b0\u589e\u53ea\u8bfb\u8fd0\u884c\u72b6\u6001\u68c0\u67e5\uff0c\u663e\u793a\u6e38\u620f\u4f18\u5148\u7ea7\u3001\u6548\u7387\u6a21\u5f0f\uff08EcoQoS\uff09\u3001\u7cfb\u7edf\u5b9a\u65f6\u5668\u5206\u8fa8\u7387\uff0c\u4ee5\u53ca\u5168\u5c4f\u4f18\u5316\u3001\u517c\u5bb9\u6a21\u5f0f\u548c DPI \u8986\u76d6\u7b49\u8bbe\u7f6e\uff0c\u4e5f\u9002\u7528\u4e8e\u53d7\u5185\u6838\u53cd\u4f5c\u5f0a\u4fdd\u62a4\u7684\u6e38\u620f\u3002"
+  },
+  {
+    "en": "MSI Mode & Interrupts - read-only problem callout banner: flags MSI/MSI-X-capable PCI devices stuck on legacy shared Line IRQ (DEVPKEY_PciDevice_InterruptSupport) or multiple high-bandwidth controllers manually pinned to the same CPU core (shown above the table and included in Copy summary).",
+    "zh": "MSI \u6a21\u5f0f\u4e0e\u4e2d\u65ad\u9875\u4f1a\u6807\u51fa\u786c\u4ef6\u652f\u6301 MSI/MSI-X \u5374\u4f7f\u7528\u4f20\u7edf\u7ebf\u8def\u4e2d\u65ad\u7684 PCI \u8bbe\u5907\uff0c\u4ee5\u53ca\u88ab\u624b\u52a8\u7ed1\u5b9a\u5230\u540c\u4e00 CPU \u6838\u5fc3\u7684\u591a\u4e2a\u9ad8\u5e26\u5bbd\u63a7\u5236\u5668\u3002\u53ea\u8bfb\u63d0\u793a\u4f4d\u4e8e\u8868\u683c\u4e0a\u65b9\uff0c\u4e5f\u5305\u542b\u5728\u590d\u5236\u7684\u6458\u8981\u4e2d\u3002"
+  },
+  {
+    "en": "In-app Change History viewer & Blocker quick search: added Change History... (Diagnostics -> TOOLS) for searchable, category-filtered, date-grouped browsing of zerohook-changes.log, plus a live Search items... box in the Blocker Activity & Scan Log toolbar (with a cleaner 2-row layout, auto-expanding matching app groups, cleared by Reset View).",
+    "zh": "\u201c\u8bca\u65ad > \u5de5\u5177\u201d\u65b0\u589e\u66f4\u6539\u5386\u53f2\uff0c\u53ef\u641c\u7d22 zerohook-changes.log\u3001\u6309\u7c7b\u522b\u7b5b\u9009\u5e76\u6309\u65e5\u671f\u6d4f\u89c8\u3002\u62e6\u622a\u5668\u6d3b\u52a8\u4e0e\u626b\u63cf\u65e5\u5fd7\u65b0\u589e\u5373\u65f6\u641c\u7d22\uff0c\u91c7\u7528\u53cc\u884c\u5de5\u5177\u680f\u5e76\u81ea\u52a8\u5c55\u5f00\u5339\u914d\u7684\u5e94\u7528\u7ec4\u3002\u91cd\u7f6e\u89c6\u56fe\u5373\u53ef\u6e05\u9664\u641c\u7d22\u3002"
+  },
+  {
+    "en": "New opt-in Windows tweak - Communications audio ducking off (now 15 optional tweaks / 104 settings): sets Windows' Sound > Communications (UserDuckingPreference = 3) to Do nothing so voice chat apps (Discord, Teams, etc.) don't lower game volume by 80% (off by default, 100% reversible).",
+    "zh": "\u65b0\u589e\u53ef\u9009\u4f18\u5316\u201c\u5173\u95ed\u901a\u4fe1\u65f6\u81ea\u52a8\u964d\u4f4e\u97f3\u91cf\u201d\uff0c\u5c06 Windows\u201c\u58f0\u97f3 > \u901a\u4fe1\u201d\u8bbe\u4e3a\u201c\u4e0d\u6267\u884c\u4efb\u4f55\u64cd\u4f5c\u201d\uff08UserDuckingPreference = 3\uff09\uff0c\u907f\u514d Discord\u3001Teams \u7b49\u5e94\u7528\u4f7f\u6e38\u620f\u97f3\u91cf\u964d\u4f4e 80%\u3002\u6b64\u9879\u9ed8\u8ba4\u5173\u95ed\uff0c\u53ef\u6062\u590d\u3002\u73b0\u6709 15 \u9879\u53ef\u9009\u4f18\u5316\uff0c\u6d89\u53ca 104 \u4e2a\u8bbe\u7f6e\u3002"
+  },
+  {
+    "en": "Silicon Tuner read-only support: added SiliconTuner.exe / SiliconTunerHelper.exe to OC / UV & GPU tools (read-only CLOSE FOR GAMING card below ThrottleStop), Running apps, and concurrent GPU monitor contention detection (never blocked).",
+    "zh": "\u8d85\u9891\u3001\u964d\u538b\u548c GPU \u5de5\u5177\u65b0\u589e SiliconTuner.exe \u4e0e SiliconTunerHelper.exe\uff0c\u53ef\u5728 ThrottleStop \u4e0b\u65b9\u7684\u53ea\u8bfb\u5361\u7247\u3001\u8fd0\u884c\u4e2d\u5e94\u7528\u53ca\u591a\u4e2a GPU \u76d1\u63a7\u5de5\u5177\u4e89\u7528\u68c0\u6d4b\u4e2d\u67e5\u770b\u3002ZeroHook \u4e0d\u4f1a\u62e6\u622a\u8fd9\u4e24\u4e2a\u7a0b\u5e8f\u3002"
+  },
+  {
+    "en": "Tailored Turn Auto-Run OFF confirmation: clicking Auto-Run: ON now shows a clear confirmation (with Keep Auto-Run ON as the safe default button) explaining that Auto-Run only runs briefly after sign-in and exits, listing only the dependent features active on your PC (ZeroHook_LauncherReapply, RGB protector, OC / UV auto-close tools, automatic updates), reassuring that current blocks and any selected-items list stay saved, and seamlessly preserving your saved SelectedOnly / OverlaysOnly scope when turned back on.",
+    "zh": "\u5173\u95ed\u81ea\u52a8\u8fd0\u884c\u524d\u4f1a\u663e\u793a\u786e\u8ba4\u7a97\u53e3\uff0c\u9ed8\u8ba4\u9009\u4e2d\u201c\u4fdd\u6301\u81ea\u52a8\u8fd0\u884c\u5f00\u542f\u201d\u3002\u7a97\u53e3\u8bf4\u660e\u4efb\u52a1\u4f1a\u5728\u767b\u5f55\u540e\u77ed\u6682\u8fd0\u884c\u5e76\u9000\u51fa\uff0c\u53ea\u5217\u51fa\u672c\u673a\u4f9d\u8d56\u5b83\u7684\u529f\u80fd\uff0c\u5982\u542f\u52a8\u5668\u91cd\u65b0\u5e94\u7528\u3001RGB \u4fdd\u62a4\u3001\u81ea\u52a8\u5173\u95ed\u8d85\u9891\u5de5\u5177\u6216\u81ea\u52a8\u66f4\u65b0\u3002\u5df2\u62e6\u622a\u9879\u76ee\u548c\u9009\u62e9\u5217\u8868\u4f1a\u4fdd\u7559\uff0c\u518d\u6b21\u5f00\u542f\u65f6\u6062\u590d\u539f\u6765\u7684\u8fd0\u884c\u8303\u56f4\u3002"
+  },
+  {
+    "en": "PC Health Check layout & card grouping: paired GPU PCIe link and NVMe PCIe link side-by-side under Resizable BAR and GPU Scheduling (HAGS), and switched the card container from UniformGrid to a per-row Auto 2-column Grid with tighter spacing so all 14 cards fit cleanly in the default window without bottom clipping.",
+    "zh": "\u7535\u8111\u5065\u5eb7\u68c0\u67e5\u5c06 GPU \u548c NVMe \u7684 PCIe \u94fe\u8def\u5361\u7247\u5e76\u6392\u653e\u5728 Resizable BAR \u4e0e HAGS \u4e0b\u65b9\u3002\u4e24\u5217\u5e03\u5c40\u6309\u884c\u8c03\u6574\u9ad8\u5ea6\u5e76\u7f29\u5c0f\u95f4\u8ddd\uff0c\u9ed8\u8ba4\u7a97\u53e3\u53ef\u5b8c\u6574\u663e\u793a 14 \u5f20\u5361\u7247\u3002"
+  },
+  {
+    "en": "Snipping Tool background tweak wording & Overlay FPS cost card: clarified the Snipping Tool background running off tweak description (blocks background tasks and automatic pre-launch like Settings > Never, while Windows 11 quick Win+Shift+S captures can still leave hidden copies in memory when the editor isn't opened and closed), and added WebView2 Chromium GPU/VRAM load to the Windows extras, AI, telemetry & updaters card in Overlay & app FPS cost.",
+    "zh": "\u8865\u5145\u622a\u56fe\u5de5\u5177\u540e\u53f0\u8bbe\u7f6e\u8bf4\u660e\uff1a\u5173\u95ed\u540e\u53f0\u4efb\u52a1\u53ca\u81ea\u52a8\u9884\u542f\u52a8\u76f8\u5f53\u4e8e\u5728\u7cfb\u7edf\u8bbe\u7f6e\u4e2d\u9009\u62e9\u201c\u4ece\u4e0d\u201d\u3002Windows 11 \u4f7f\u7528 Win+Shift+S \u540e\uff0c\u5982\u679c\u6ca1\u6709\u6253\u5f00\u518d\u5173\u95ed\u7f16\u8f91\u5668\uff0c\u5185\u5b58\u4e2d\u4ecd\u53ef\u80fd\u7559\u4e0b\u9690\u85cf\u5b9e\u4f8b\u3002\u201c\u8986\u76d6\u5c42\u53ca\u5e94\u7528\u7684\u5e27\u7387\u5f00\u9500\u201d\u4e5f\u8865\u5145\u4e86 WebView2 Chromium \u7684 GPU \u548c\u663e\u5b58\u5360\u7528\u3002"
+  },
+  {
+    "en": "Full documentation & in-app Guide sync: updated README.md, docs/ZeroHook-Documentation.pdf, and the in-app Guide tab together (including clarified Steam Fossilize and Anti-cheat & multiplayer games notes and all recent features/options).",
+    "zh": "README\u3001PDF \u6587\u6863\u548c\u5185\u7f6e\u6307\u5357\u5df2\u540c\u6b65\u66f4\u65b0\uff0c\u6db5\u76d6\u8fd1\u671f\u529f\u80fd\u548c\u9009\u9879\uff0c\u5e76\u8865\u5145\u8bf4\u660e Steam Fossilize\u3001\u53cd\u4f5c\u5f0a\u53ca\u591a\u4eba\u6e38\u620f\u3002"
+  },
+  {
+    "en": "Launcher relaunch re-apply (ZeroHook_LauncherReapply) undo-record & SYSTEM-SID fixes: Invoke-LauncherReapply now records every newly re-blocked DLL, Vulkan layer and Ubisoft updater task into undo-record.txt (and automatically heals versioned EA app / Discord / Epic / Medal DLLs previously blocked without an undo entry so they show green Blocked instead of Was off and restore cleanly), and resolves the active user's SID when running as SYSTEM so Block Overlay Hooks Only and SelectedOnly scopes are always honored.",
+    "zh": "\u4fee\u590d\u542f\u52a8\u5668\u91cd\u65b0\u5e94\u7528\u4efb\u52a1\u7684\u64a4\u9500\u8bb0\u5f55\u548c\u8d26\u6237\u8bc6\u522b\u95ee\u9898\u3002\u91cd\u65b0\u62e6\u622a\u7684 DLL\u3001Vulkan \u5c42\u53ca Ubisoft \u66f4\u65b0\u4efb\u52a1\u4f1a\u5199\u5165 undo-record.txt\uff1b\u6b64\u524d\u7f3a\u5931\u8bb0\u5f55\u7684 EA\u3001Discord\u3001Epic \u548c Medal \u9879\u76ee\u4e5f\u4f1a\u8865\u9f50\uff0c\u6b63\u786e\u663e\u793a\u62e6\u622a\u72b6\u6001\u5e76\u80fd\u6062\u590d\u3002\u4efb\u52a1\u4ee5 SYSTEM \u8eab\u4efd\u8fd0\u884c\u65f6\u4f1a\u8bc6\u522b\u5f53\u524d\u7528\u6237 SID\uff0c\u5e76\u9075\u5faa\u201c\u4ec5\u8986\u76d6\u5c42\u201d\u6216\u201c\u4ec5\u6240\u9009\u9879\u201d\u7684\u8303\u56f4\u3002"
+  },
+  {
+    "en": "Check for updates, next to the version at the top, asks GitHub for a newer ZeroHook right away.",
+    "zh": "\u70b9\u51fb\u9876\u90e8\u7248\u672c\u53f7\u65c1\u7684\u201c\u68c0\u67e5\u66f4\u65b0\u201d\uff0c\u5373\u53ef\u5728 GitHub \u4e0a\u67e5\u8be2 ZeroHook \u7684\u6700\u65b0\u7248\u672c\u3002"
+  },
+  {
+    "en": "Patch notes, at the bottom right, list what changed in each version.",
+    "zh": "\u53f3\u4e0b\u89d2\u7684\u66f4\u65b0\u8bf4\u660e\u5217\u51fa\u4e86\u5404\u7248\u672c\u7684\u53d8\u66f4\u3002"
+  },
+  {
+    "en": "Read-only hardware and Windows checks in one tab; ZeroHook changes nothing here.",
+    "zh": "\u6b64\u9875\u6c47\u603b\u786c\u4ef6\u4e0e Windows \u7684\u53ea\u8bfb\u68c0\u67e5\u3002"
+  },
+  {
+    "en": "MSI Mystic Light: LEDKeeper2 sets your saved lighting at sign-in and then keeps running. Block Everything turns it off like the other RGB apps, so keep MSI Mystic Light ticked in RGB protector to have your lighting set at sign-in. None of MSI Center's other services or startup entries need to stay on (or on your Exclusions List) for RGB protector to set your lighting.",
+    "zh": "MSI Mystic Light \u7684 LEDKeeper2 \u4f1a\u5728\u767b\u5f55\u65f6\u5e94\u7528\u706f\u6548\uff0c\u968f\u540e\u7ee7\u7eed\u8fd0\u884c\u3002\u201c\u5168\u90e8\u62e6\u622a\u201d\u4e5f\u4f1a\u5173\u95ed\u5b83\u3002\u82e5\u8981\u5728\u767b\u5f55\u65f6\u5e94\u7528\u706f\u6548\uff0c\u8bf7\u5728 RGB \u4fdd\u62a4\u4e2d\u52fe\u9009 MSI Mystic Light\uff1b\u5176\u4ed6 MSI Center \u670d\u52a1\u548c\u542f\u52a8\u9879\u53ef\u4ee5\u4fdd\u6301\u5173\u95ed\uff0c\u65e0\u9700\u52a0\u5165\u6392\u9664\u5217\u8868\u3002"
+  },
+  {
+    "en": "Then Windows asks for an administrator's password when ZeroHook starts, and runs ZeroHook as that admin account. ZeroHook notices, says so in the activity log at launch, and works for your account, the one that is signed in.",
+    "zh": "\u542f\u52a8 ZeroHook \u65f6\uff0cWindows \u4f1a\u8981\u6c42\u8f93\u5165\u7ba1\u7406\u5458\u5bc6\u7801\uff0c\u5e76\u4f7f\u7528\u8be5\u7ba1\u7406\u5458\u8d26\u6237\u8fd0\u884c\u3002ZeroHook \u4f1a\u5728\u542f\u52a8\u65f6\u7684\u6d3b\u52a8\u65e5\u5fd7\u4e2d\u8bf4\u660e\u8fd9\u4e00\u70b9\uff0c\u5e76\u4e3a\u5f53\u524d\u767b\u5f55\u8d26\u6237\u6267\u884c\u64cd\u4f5c\u3002"
+  },
+  {
+    "en": "Versions before 1.2.1 changed the admin account's own startup apps and Game DVR instead. To undo that, sign in as that account, open ZeroHook and use Restore.",
+    "zh": "1.2.1 \u4e4b\u524d\u7684\u7248\u672c\u66f4\u6539\u7684\u662f\u7ba1\u7406\u5458\u8d26\u6237\u7684\u542f\u52a8\u5e94\u7528\u548c\u6e38\u620f DVR\u3002\u8981\u64a4\u9500\u8fd9\u4e9b\u66f4\u6539\uff0c\u8bf7\u767b\u5f55\u8be5\u7ba1\u7406\u5458\u8d26\u6237\uff0c\u5728 ZeroHook \u4e2d\u9009\u62e9\u6062\u590d\u3002"
+  },
+  {
+    "en": "Auto-Run is per account as well. Each account that uses ZeroHook has its own, which starts when that account signs in. Turning it on or off in one account leaves the others' as they are, and the activity log says at launch when another account has Auto-Run on and yours hasn't. When two accounts sign in close together, their Auto-Runs take turns.",
+    "zh": "\u6bcf\u4e2a\u8d26\u6237\u53ef\u5355\u72ec\u542f\u7528\u81ea\u52a8\u8fd0\u884c\uff0c\u4efb\u52a1\u5728\u76f8\u5e94\u8d26\u6237\u767b\u5f55\u65f6\u542f\u52a8\u3002\u4e00\u4e2a\u8d26\u6237\u7684\u5f00\u5173\u4e0d\u5f71\u54cd\u5176\u4ed6\u8d26\u6237\u3002\u5982\u679c\u4ec5\u5176\u4ed6\u8d26\u6237\u542f\u7528\u4e86\u81ea\u52a8\u8fd0\u884c\uff0c\u542f\u52a8\u65f6\u7684\u6d3b\u52a8\u65e5\u5fd7\u4f1a\u63d0\u793a\u3002\u591a\u4e2a\u8d26\u6237\u63a5\u8fde\u767b\u5f55\u65f6\uff0c\u4efb\u52a1\u4f1a\u4f9d\u6b21\u8fd0\u884c\u3002"
+  },
+  {
+    "en": "--- Windows Defender exclusions added through ZeroHook ({0}) ---",
+    "zh": "--- \u901a\u8fc7 ZeroHook \u6dfb\u52a0\u7684 Windows Defender \u6392\u9664\u9879\uff08{0} \u9879\uff09---"
+  },
+  {
+    "en": "--- Changes made by ZeroHook ({0} of {1}, newest last) ---",
+    "zh": "--- ZeroHook \u7684\u66f4\u6539\uff08\u5171 {1} \u9879\uff0c\u663e\u793a {0} \u9879\uff0c\u6700\u65b0\u5728\u540e\uff09---"
+  },
+  {
+    "en": "--- Recent clicks this session ({0}) ---",
+    "zh": "--- \u672c\u6b21\u4f1a\u8bdd\u6700\u8fd1\u7684\u70b9\u51fb\uff08{0} \u6b21\uff09---"
+  },
+  {
+    "en": "--- Errors & Warnings This Session ({0} lines) ---",
+    "zh": "--- \u672c\u6b21\u4f1a\u8bdd\u7684\u9519\u8bef\u4e0e\u8b66\u544a\uff08{0} \u884c\uff09---"
+  },
+  {
+    "en": "--- Last Auto-Run ({0} lines) ---",
+    "zh": "--- \u4e0a\u4e00\u6b21\u81ea\u52a8\u8fd0\u884c\uff08{0} \u884c\uff09---"
+  },
+  {
+    "en": "--- Recent Log ({0} of {1} lines) ---",
+    "zh": "--- \u6700\u8fd1\u65e5\u5fd7\uff08\u5171 {1} \u884c\uff0c\u663e\u793a {0} \u884c\uff09---"
+  },
+  {
+    "en": "--- PC Health Check (last run this session) ---",
+    "zh": "--- \u7535\u8111\u5065\u5eb7\u68c0\u67e5\uff08\u672c\u6b21\u4f1a\u8bdd\u6700\u8fd1\u4e00\u6b21\uff09---"
+  },
+  {
+    "en": "--- DPC & Latency Check (last run this session) ---",
+    "zh": "--- DPC \u4e0e\u5ef6\u8fdf\u68c0\u6d4b\uff08\u672c\u6b21\u4f1a\u8bdd\u6700\u8fd1\u4e00\u6b21\uff09---"
+  },
+  {
+    "en": "  [GAME MODE] ",
+    "zh": "  [\u6e38\u620f\u6a21\u5f0f] "
+  },
+  {
+    "en": "  [FTH ACTIVE] ",
+    "zh": "  [\u5bb9\u9519\u5806\u5df2\u542f\u7528] "
+  },
+  {
+    "en": "Windows has Fault Tolerant Heap turned on for this program after past crashes, which can cut FPS and cause stutters. ",
+    "zh": "Windows \u56e0\u6b64\u7a0b\u5e8f\u66fe\u5d29\u6e83\u800c\u4e3a\u5176\u542f\u7528\u4e86\u5bb9\u9519\u5806\uff0c\u8fd9\u53ef\u80fd\u964d\u4f4e\u5e27\u7387\u5e76\u5bfc\u81f4\u5361\u987f\u3002 "
+  },
+  {
+    "en": "PC Health Check: checks 14 common gaming PC settings at a glance (plus an automatic card on dual-CCD Ryzen 9 X3D CPUs) - RAM speed (XMP/EXPO) and channel layout, each monitor's refresh rate against its max and EDID preferred Hz, Resizable BAR (ReBAR / SAM), Hardware Accelerated GPU Scheduling (HAGS), GPU PCIe link width and generation (catches x8/x4 lane drops), NVMe PCIe link width and generation (catches x2/x1 drops and slower M.2 slots), Windowed games optimizations plus live NVIDIA G-SYNC / AMD FreeSync and Windows VRR status, Windows Game Mode, Dual-CCD Ryzen X3D core parking (verifies amd3dvcacheSvc, AMD PPM, Balanced power plan and Game Mode on X3D CPUs), active Power Plan plus desktop AC USB Selective Suspend, USB 3 Link Power Management, PCIe ASPM and Windows Fast Startup, Core isolation (VBS / Memory integrity), Fault Tolerant Heap (FTH), Windows Error Reporting (WerSvc), Windows page file, and Drive health (SMART).",
+    "zh": "\u7535\u8111\u5065\u5eb7\u68c0\u67e5\u6c47\u603b 14 \u9879\u5e38\u89c1\u8bbe\u7f6e\uff1a\u5185\u5b58\u901f\u5ea6\uff08XMP/EXPO\uff09\u53ca\u901a\u9053\u3001\u5404\u663e\u793a\u5668\u7684\u5f53\u524d\u5237\u65b0\u7387\u4e0e\u6700\u5927\u503c\u53ca EDID \u9996\u9009\u503c\u3001Resizable BAR\u3001GPU \u786c\u4ef6\u52a0\u901f\u8c03\u5ea6\u3001GPU \u4e0e NVMe \u7684 PCIe \u94fe\u8def\u4ee3\u9645\u548c\u5bbd\u5ea6\u3001\u7a97\u53e3\u5316\u6e38\u620f\u4f18\u5316\u53ca G-SYNC\u3001FreeSync \u548c Windows VRR \u72b6\u6001\u3001\u6e38\u620f\u6a21\u5f0f\u3001\u7535\u6e90\u8ba1\u5212\u4e0e USB \u8282\u80fd\u3001PCIe ASPM\u3001\u5feb\u901f\u542f\u52a8\u3001\u5185\u6838\u9694\u79bb\uff08VBS/\u5185\u5b58\u5b8c\u6574\u6027\uff09\u3001\u5bb9\u9519\u5806\u3001Windows \u9519\u8bef\u62a5\u544a\u3001\u5206\u9875\u6587\u4ef6\u53ca\u786c\u76d8 SMART \u5065\u5eb7\u72b6\u6001\u3002\u53cc CCD Ryzen 9 X3D \u53e6\u6709\u6838\u5fc3\u505c\u653e\u68c0\u67e5\uff0c\u6838\u5bf9 amd3dvcacheSvc\u3001AMD PPM\u3001\u5e73\u8861\u7535\u6e90\u8ba1\u5212\u548c\u6e38\u620f\u6a21\u5f0f\u3002"
+  },
+  {
+    "en": "DPC & Latency Check: measures active system timer resolution, timer wake-up jitter, per-CPU interrupt/DPC load and per-driver DPC/ISR times for 15, 30, 60 or 120 seconds (after a 3-second hands-off countdown) using Windows' built-in kernel tracer (WPR / logman, no third-party driver), comparing drivers against Microsoft's guidelines (100 us DPC, 25 us ISR), recording your GPU and driver version in the header, and appending a built-in Plain-English Summary for drivers spiking >= 250 us (matching the top summary cards). Click Save as baseline before a GPU driver update (saved to dpc-baseline.json) so later runs automatically append a Comparison vs Saved Baseline table (note: compares kernel driver latency, not user-mode in-game FPS regressions). Leave your PC idle while the check runs so mouse movement or open apps don't skew the results. Includes Copy, Save (.txt), Clear and Clear baseline buttons.",
+    "zh": "DPC \u4e0e\u5ef6\u8fdf\u68c0\u6d4b\u5728 3 \u79d2\u5012\u8ba1\u65f6\u540e\u91c7\u6837 15\u300130\u300160 \u6216 120 \u79d2\uff0c\u901a\u8fc7 Windows \u5185\u7f6e\u8ddf\u8e2a\u5de5\u5177 WPR \u6216 logman \u6d4b\u91cf\u5b9a\u65f6\u5668\u5206\u8fa8\u7387\u3001\u5524\u9192\u6296\u52a8\u3001\u5404 CPU \u7684\u4e2d\u65ad\u4e0e DPC \u8d1f\u8f7d\uff0c\u4ee5\u53ca\u5404\u9a71\u52a8\u7684 DPC/ISR \u8017\u65f6\u3002\u62a5\u544a\u8bb0\u5f55 GPU \u548c\u9a71\u52a8\u7248\u672c\uff0c\u4ee5\u5fae\u8f6f\u53c2\u8003\u503c\uff08DPC 100 \u5fae\u79d2\u3001ISR 25 \u5fae\u79d2\uff09\u4f5c\u6bd4\u8f83\uff0c\u5e76\u6982\u8ff0\u5cf0\u503c\u8fbe\u5230 250 \u5fae\u79d2\u7684\u9a71\u52a8\u3002\u66f4\u65b0\u663e\u5361\u9a71\u52a8\u524d\u53ef\u5c06\u7ed3\u679c\u4fdd\u5b58\u5230 dpc-baseline.json\uff0c\u4f9b\u540e\u7eed\u6bd4\u8f83\u5185\u6838\u9a71\u52a8\u5ef6\u8fdf\u3002\u6b64\u68c0\u6d4b\u65e0\u6cd5\u8861\u91cf\u6e38\u620f\u4e2d\u7684\u7528\u6237\u6001\u5e27\u7387\u53d8\u5316\u3002\u68c0\u6d4b\u65f6\u8bf7\u8ba9\u7535\u8111\u4fdd\u6301\u7a7a\u95f2\uff0c\u907f\u514d\u79fb\u52a8\u9f20\u6807\u6216\u6253\u5f00\u5e94\u7528\u3002\u7ed3\u679c\u652f\u6301\u590d\u5236\u3001\u4fdd\u5b58\u4e3a\u6587\u672c\u3001\u6e05\u9664\u548c\u6e05\u9664\u57fa\u7ebf\u3002"
+  },
+  {
+    "en": "MSI Mode & Interrupts: lists PCI GPU, network, storage, USB and audio controllers, showing whether each uses Message-Signaled Interrupts (MSI) or legacy shared line IRQs and its CPU interrupt affinity policy, with a read-only callout banner flagging MSI/MSI-X-capable devices stuck on legacy Line IRQ or multiple high-bandwidth controllers pinned to the same CPU core.",
+    "zh": "MSI \u6a21\u5f0f\u4e0e\u4e2d\u65ad\u9875\u5217\u51fa PCI \u663e\u5361\u3001\u7f51\u7edc\u3001\u5b58\u50a8\u3001USB \u548c\u97f3\u9891\u63a7\u5236\u5668\uff0c\u663e\u793a\u6bcf\u4e2a\u8bbe\u5907\u4f7f\u7528\u6d88\u606f\u4fe1\u53f7\u4e2d\u65ad\uff08MSI\uff09\u8fd8\u662f\u4f20\u7edf\u5171\u4eab\u7ebf\u8def\u4e2d\u65ad\uff0c\u4ee5\u53ca CPU \u4e2d\u65ad\u4eb2\u548c\u6027\u7b56\u7565\u3002\u53ea\u8bfb\u63d0\u793a\u4f1a\u6807\u51fa\u652f\u6301 MSI/MSI-X \u5374\u4f7f\u7528\u4f20\u7edf\u7ebf\u8def\u4e2d\u65ad\u7684\u8bbe\u5907\uff0c\u4ee5\u53ca\u7ed1\u5b9a\u5230\u540c\u4e00 CPU \u6838\u5fc3\u7684\u591a\u4e2a\u9ad8\u5e26\u5bbd\u63a7\u5236\u5668\u3002"
+  },
+  {
+    "en": "{0} device(s) use legacy Line IRQ even though hardware supports MSI/MSI-X ({1}). Switching MSI-capable GPU, audio, NIC or USB controllers to MSI avoids shared IRQ stalls.",
+    "zh": "{0} \u4e2a\u8bbe\u5907\u652f\u6301 MSI/MSI-X\uff0c\u5374\u4f7f\u7528\u4f20\u7edf\u7ebf\u8def\u4e2d\u65ad\uff08{1}\uff09\u3002\u5c06\u652f\u6301 MSI \u7684\u663e\u5361\u3001\u97f3\u9891\u3001\u7f51\u7edc\u6216 USB \u63a7\u5236\u5668\u5207\u6362\u5230 MSI \u53ef\u907f\u514d\u5171\u4eab\u4e2d\u65ad\u9020\u6210\u7684\u505c\u987f\u3002"
+  },
+  {
+    "en": "{0} controllers use legacy Line IRQ, which can share interrupt lines and add DPC/ISR contention.",
+    "zh": "{0} \u4e2a\u63a7\u5236\u5668\u4f7f\u7528\u4f20\u7edf\u7ebf\u8def\u4e2d\u65ad\uff0c\u53ef\u80fd\u5171\u4eab\u4e2d\u65ad\u7ebf\u8def\u5e76\u589e\u52a0 DPC/ISR \u4e89\u7528\u3002"
+  },
+  {
+    "en": "Multiple high-bandwidth controllers are manually pinned to CPU {0}: {1}. Spread GPU, NIC and USB interrupts across separate cores.",
+    "zh": "\u591a\u4e2a\u9ad8\u5e26\u5bbd\u63a7\u5236\u5668\u88ab\u624b\u52a8\u7ed1\u5b9a\u5230 CPU \u6838\u5fc3 {0}\uff1a{1}\u3002\u8bf7\u5c06\u663e\u5361\u3001\u7f51\u5361\u548c USB \u4e2d\u65ad\u5206\u914d\u5230\u4e0d\u540c\u6838\u5fc3\u3002"
+  },
+  {
+    "en": "Put this program on Windows' game list, the way Add in the Game Mode list window does. ZeroHook asks first.",
+    "zh": "\u5c06\u6b64\u7a0b\u5e8f\u52a0\u5165 Windows \u6e38\u620f\u5217\u8868\uff0c\u4f5c\u7528\u4e0e\u6e38\u620f\u6a21\u5f0f\u5217\u8868\u7a97\u53e3\u7684\u201c\u6dfb\u52a0\u201d\u76f8\u540c\u3002ZeroHook \u4f1a\u5148\u8bf7\u4f60\u786e\u8ba4\u3002"
+  },
+  {
+    "en": "Clear FTH",
+    "zh": "\u6e05\u9664\u5bb9\u9519\u5806"
+  },
+  {
+    "en": "Clear Windows' Fault Tolerant Heap tracked program list via rundll32 fthsvc.dll,FthSysprepSpecialize. Restart the game afterwards.",
+    "zh": "\u4f7f\u7528 rundll32 fthsvc.dll,FthSysprepSpecialize \u6e05\u9664 Windows \u5bb9\u9519\u5806\u8ddf\u8e2a\u5217\u8868\u3002\u6e05\u9664\u540e\u8bf7\u91cd\u65b0\u542f\u52a8\u6e38\u620f\u3002"
+  },
+  {
+    "en": "Hide details",
+    "zh": "\u6536\u8d77\u8be6\u60c5"
+  },
+  {
+    "en": "Copied",
+    "zh": "\u5df2\u590d\u5236"
+  },
+  {
+    "en": "Copy failed",
+    "zh": "\u590d\u5236\u5931\u8d25"
+  },
+  {
+    "en": "Rescanning overlays...",
+    "zh": "\u6b63\u5728\u91cd\u65b0\u626b\u63cf\u8986\u76d6\u5c42\u2026"
+  },
+  {
+    "en": "On this PC",
+    "zh": "\u5728\u8fd9\u53f0\u7535\u8111\u4e0a"
+  },
+  {
+    "en": "{0} seconds",
+    "zh": "{0} \u79d2"
+  },
+  {
+    "en": "Also keep Vulkan overlay ({0})",
+    "zh": "\u540c\u65f6\u4fdd\u7559 Vulkan \u8986\u76d6\u5c42\uff08{0} \u9879\uff09"
+  },
+  {
+    "en": "Currently tracked by FTH on this PC ({0}): {1}",
+    "zh": "\u672c\u673a\u5bb9\u9519\u5806\u6b63\u5728\u8ddf\u8e2a {0} \u9879\uff1a{1}"
+  },
+  {
+    "en": "GPU Power percent polling is off.",
+    "zh": "GPU \u529f\u8017\u767e\u5206\u6bd4\u8f6e\u8be2\u5df2\u5173\u95ed\u3002"
+  },
+  {
+    "en": "Disabled Power percent polling in Profiles\\MSIAfterburner.cfg.",
+    "zh": "\u5df2\u5728 Profiles\\MSIAfterburner.cfg \u4e2d\u5173\u95ed\u529f\u8017\u767e\u5206\u6bd4\u8f6e\u8be2\u3002"
+  },
+  {
+    "en": "Restored Power percent polling in Profiles\\MSIAfterburner.cfg.",
+    "zh": "\u5df2\u5728 Profiles\\MSIAfterburner.cfg \u4e2d\u6062\u590d\u529f\u8017\u767e\u5206\u6bd4\u8f6e\u8be2\u3002"
   }
 ]
 '@
@@ -24171,8 +24603,8 @@ function New-HookActionLink {
     $link.Foreground = $BrushCyan
     $link.FontWeight = [System.Windows.FontWeights]::Bold
     $link.Cursor = [System.Windows.Input.Cursors]::Hand
-    Set-LinkToolTip -Link $link -Text $ToolTip
-    [void]$link.Inlines.Add((New-Object System.Windows.Documents.Run(" [$Text]")))
+    Set-LinkToolTip -Link $link -Text (Get-ZeroHookUiText $ToolTip)
+    [void]$link.Inlines.Add((New-Object System.Windows.Documents.Run(" [$(Get-ZeroHookUiText $Text)]")))
     $onClick = {
         param($linkSender, $e)
         $e.Handled = $true
@@ -25691,56 +26123,56 @@ function Get-HookGameModeView {
     $canSee = ($Script:PowerModeAvailable -eq $true)
     $seenText = if ($gm.SeenOn) { $gm.SeenOn.ToString("HH:mm:ss") } else { "" }
     $listText = switch ($gm.List) {
-        "Windows"  { "It is on Windows' game list: Windows recognised it by itself." }
-        "ZeroHook" { "It is on Windows' game list: ZeroHook added it." }
-        "Hand"     { "It is on Windows' game list: added with Game Bar or another tool." }
-        "Xbox"     { "It is an Xbox app game, which Windows knows from the app." }
-        "None"     { "It isn't on Windows' game list, so Windows shouldn't turn Game Mode on for it." }
-        "NoPath"   { "Windows doesn't give ZeroHook this program's path (it is protected), so its place on Windows' game list can't be looked up." }
-        default    { "ZeroHook couldn't read where it stands on Windows' game list." }
+        "Windows"  { (Get-ZeroHookUiText 'It is on Windows'' game list: Windows recognised it by itself.') }
+        "ZeroHook" { (Get-ZeroHookUiText 'It is on Windows'' game list: ZeroHook added it.') }
+        "Hand"     { (Get-ZeroHookUiText 'It is on Windows'' game list: added with Game Bar or another tool.') }
+        "Xbox"     { (Get-ZeroHookUiText 'It is an Xbox app game, which Windows knows from the app.') }
+        "None"     { (Get-ZeroHookUiText 'It isn''t on Windows'' game list, so Windows shouldn''t turn Game Mode on for it.') }
+        "NoPath"   { (Get-ZeroHookUiText 'Windows doesn''t give ZeroHook this program''s path (it is protected), so its place on Windows'' game list can''t be looked up.') }
+        default    { (Get-ZeroHookUiText 'ZeroHook couldn''t read where it stands on Windows'' game list.') }
     }
 
     if ($gm.NotOn) {
         # The game was in front and Windows stayed out of Game Mode
-        $view.Value = "NOT ON"
+        $view.Value = (Get-ZeroHookUiText 'NOT ON')
         # A warning for a game, or for anything Windows has on its game list; for another program it is just a fact
         $isWarning = ($gm.IsGame -or $gm.List -ne "None")
         $view.Color = if ($isWarning) { "Yellow" } else { "Gray" }
         $view.TextColor = if ($isWarning) { "Yellow" } else { "Muted" }
-        $view.Hint = "IN FRONT WITHOUT IT"
-        $why = if (-not $gm.ModeOn) { "Game Mode is switched off in Windows: Settings > Gaming > Game Mode." }
-               elseif ($gm.List -eq "None") { "It isn't on Windows' game list." }
+        $view.Hint = (Get-ZeroHookUiText 'IN FRONT WITHOUT IT')
+        $why = if (-not $gm.ModeOn) { (Get-ZeroHookUiText 'Game Mode is switched off in Windows: Settings > Gaming > Game Mode.') }
+               elseif ($gm.List -eq "None") { (Get-ZeroHookUiText 'It isn''t on Windows'' game list.') }
                elseif ($gm.List -in @("NoPath", "Unknown")) { $listText }
-               else { "$listText If it was added while the game was running, restart the game." }
-        $view.Text = "NOT ON. $($gm.Name) was in front for $($gm.NotOnSeconds) seconds and Windows didn't switch to Game Mode. $why"
-        if ($seenText) { $view.Text += " It was on at $seenText." }
+               else { ((Get-ZeroHookUiText '{0} If it was added while the game was running, restart the game.') -f $listText) }
+        $view.Text = ((Get-ZeroHookUiText 'NOT ON. {0} was in front for {1} seconds and Windows didn''t switch to Game Mode. {2}') -f $gm.Name, $gm.NotOnSeconds, $why)
+        if ($seenText) { $view.Text += ((Get-ZeroHookUiText ' It was on at {0}.') -f $seenText) }
         $view.OfferAdd = ($gm.ModeOn -and $gm.List -eq "None")
         return $view
     }
     if ($gm.SeenOn) {
-        $view.Value = "ON"
+        $view.Value = (Get-ZeroHookUiText 'ON')
         $view.Color = "Green"
         $view.TextColor = "Green"
-        $view.Hint = "LAST SEEN $seenText"
-        $view.Text = "ON. Windows was in Game Mode with $($gm.Name) in front, last seen at $seenText."
+        $view.Hint = ((Get-ZeroHookUiText 'LAST SEEN {0}') -f $seenText)
+        $view.Text = ((Get-ZeroHookUiText 'ON. Windows was in Game Mode with {0} in front, last seen at {1}.') -f $gm.Name, $seenText)
         return $view
     }
 
     # Not seen in front yet: where the program stands, and how to find out the rest
     if (-not $gm.ModeOn) {
-        $view.Value = "OFF IN WINDOWS"
+        $view.Value = (Get-ZeroHookUiText 'OFF IN WINDOWS')
         $view.Color = "Yellow"
         $view.TextColor = "Yellow"
-        $view.Text = "Game Mode is switched off in Windows (Settings > Gaming > Game Mode), so no game gets it."
+        $view.Text = (Get-ZeroHookUiText 'Game Mode is switched off in Windows (Settings > Gaming > Game Mode), so no game gets it.')
         return $view
     }
-    $checkText = if (-not $canSee) { "This version of Windows doesn't tell ZeroHook whether Game Mode is on." }
-                 elseif ($watching) { "Switch to the game now: it has to be the window in front for ZeroHook to see Game Mode." }
-                 else { "To check whether Game Mode really turns on, click Start watching and switch to the game: it has to be the window in front for ZeroHook to see it." }
-    $view.Hint = if (-not $canSee) { "" } elseif ($watching) { "SWITCH TO THE GAME" } else { "START WATCHING TO CHECK" }
+    $checkText = if (-not $canSee) { (Get-ZeroHookUiText 'This version of Windows doesn''t tell ZeroHook whether Game Mode is on.') }
+                 elseif ($watching) { (Get-ZeroHookUiText 'Switch to the game now: it has to be the window in front for ZeroHook to see Game Mode.') }
+                 else { (Get-ZeroHookUiText 'To check whether Game Mode really turns on, click Start watching and switch to the game: it has to be the window in front for ZeroHook to see it.') }
+    $view.Hint = if (-not $canSee) { "" } elseif ($watching) { (Get-ZeroHookUiText 'SWITCH TO THE GAME') } else { (Get-ZeroHookUiText 'START WATCHING TO CHECK') }
     switch ($gm.List) {
         "None" {
-            $view.Value = "NOT ON THE LIST"
+            $view.Value = (Get-ZeroHookUiText 'NOT ON THE LIST')
             # A warning for a detected game; for any other program it is just a fact
             $view.Color = if ($gm.IsGame) { "Yellow" } else { "Gray" }
             $view.TextColor = if ($gm.IsGame) { "Yellow" } else { "Muted" }
@@ -25748,18 +26180,18 @@ function Get-HookGameModeView {
             $view.OfferAdd = $true
         }
         "NoPath" {
-            $view.Value = "UNKNOWN"
+            $view.Value = (Get-ZeroHookUiText 'UNKNOWN')
             $view.Text = "$listText $checkText"
         }
         "Unknown" {
-            $view.Value = "UNKNOWN"
+            $view.Value = (Get-ZeroHookUiText 'UNKNOWN')
             $view.Text = "$listText $checkText"
         }
         default {
-            $view.Value = if ($gm.List -eq "Xbox") { "XBOX APP GAME" } else { "ON THE LIST" }
+            $view.Value = if ($gm.List -eq "Xbox") { (Get-ZeroHookUiText 'XBOX APP GAME') } else { (Get-ZeroHookUiText 'ON THE LIST') }
             $view.Color = "Cyan"
             $view.TextColor = "Gray"
-            $view.Text = if ($gm.AddedNow) { "Added to Windows' game list. If Game Mode doesn't turn on, restart the game: Windows may read its list only when a game starts. $checkText" }
+            $view.Text = if ($gm.AddedNow) { ((Get-ZeroHookUiText 'Added to Windows'' game list. If Game Mode doesn''t turn on, restart the game: Windows may read its list only when a game starts. {0}') -f $checkText) }
                          else { "$listText $checkText" }
         }
     }
@@ -25772,7 +26204,7 @@ function Show-HookGameMode {
     $view = Get-HookGameModeView
     $TxtHookGameMode.Text = $view.Value
     $TxtHookGameMode.Foreground = Get-LogBrush $view.Color
-    $TxtHookGameModeTitle.Text = if ($view.Hint) { "GAME MODE - $($view.Hint)" } else { "GAME MODE" }
+    $TxtHookGameModeTitle.Text = if ($view.Hint) { ((Get-ZeroHookUiText 'GAME MODE - {0}') -f $view.Hint) } else { (Get-ZeroHookUiText 'GAME MODE') }
 
     $gm = $Script:HookGameMode
     $line = $Script:HookGameModeLine
@@ -25798,7 +26230,7 @@ function Add-HookGameModeLine {
     if (-not $gm -or -not $Target -or $gm.Key -ne "$($Target.Id)|$($Target.StartedUtc)") { return }
     try {
         $para = New-Object System.Windows.Documents.Paragraph
-        $badge = New-Object System.Windows.Documents.Run("  [GAME MODE] ")
+        $badge = New-Object System.Windows.Documents.Run((Get-ZeroHookUiText '  [GAME MODE] '))
         $badge.FontWeight = [System.Windows.FontWeights]::Bold
         $msg = New-Object System.Windows.Documents.Run
         $para.Inlines.Add($badge)
@@ -25826,10 +26258,10 @@ function Add-HookFthLine {
         }
         if (-not $hit) { return }
         $para = New-Object System.Windows.Documents.Paragraph
-        $badge = New-Object System.Windows.Documents.Run("  [FTH ACTIVE] ")
+        $badge = New-Object System.Windows.Documents.Run((Get-ZeroHookUiText '  [FTH ACTIVE] '))
         $badge.FontWeight = [System.Windows.FontWeights]::Bold
         $badge.Foreground = $BrushYellow
-        $msg = New-Object System.Windows.Documents.Run("Windows has Fault Tolerant Heap turned on for this program after past crashes, which can cut FPS and cause stutters. ")
+        $msg = New-Object System.Windows.Documents.Run((Get-ZeroHookUiText 'Windows has Fault Tolerant Heap turned on for this program after past crashes, which can cut FPS and cause stutters. '))
         $msg.Foreground = $BrushYellow
         $state = [PSCustomObject]@{ Para = $para; Badge = $badge; Msg = $msg; Link = $null }
         $link = New-HookActionLink -Text "Clear FTH" -ToolTip "Clear Windows' Fault Tolerant Heap tracked program list via rundll32 fthsvc.dll,FthSysprepSpecialize. Restart the game afterwards." `
@@ -25837,9 +26269,9 @@ function Add-HookFthLine {
                 param($st)
                 $r = Clear-FthTrackedApps
                 if ($r.Success) {
-                    $st.Badge.Text = "  [FTH CLEARED] "
+                    $st.Badge.Text = (Get-ZeroHookUiText '  [FTH CLEARED] ')
                     $st.Badge.Foreground = $BrushGreen
-                    $st.Msg.Text = "Fault Tolerant Heap list cleared. Restart the game for it to run at full speed again."
+                    $st.Msg.Text = (Get-ZeroHookUiText 'Fault Tolerant Heap list cleared. Restart the game for it to run at full speed again.')
                     $st.Msg.Foreground = $BrushGreen
                     if ($st.Link) { [void]$st.Para.Inlines.Remove($st.Link); $st.Link = $null }
                 } else {
@@ -30821,7 +31253,7 @@ $ThemeResources
     Enable-DarkTitleBar $win
     if ($ZeroHookLogo) { $win.Icon = $ZeroHookLogo }
     $panel = $win.FindName("PnPanel")
-    $win.FindName("TxtPnSub").Text = "You have v$AppDisplayVersion."
+    $win.FindName("TxtPnSub").Text = ((Get-ZeroHookUiText 'You have v{0}.') -f $AppDisplayVersion)
     $sectionColors = @{ "New" = "#4ADE80"; "Improved" = "#38BDF8"; "Fixed" = "#FBBF24" }
     foreach ($pn in @(Get-PatchNotes)) {
         $head = New-Object System.Windows.Controls.TextBlock
@@ -30831,7 +31263,7 @@ $ThemeResources
         [void]$panel.Children.Add($head)
         foreach ($section in $pn.Sections.Keys) {
             $st = New-Object System.Windows.Controls.TextBlock
-            $st.Text = $section.ToUpperInvariant()
+            $st.Text = (Get-ZeroHookUiText ($section.ToUpperInvariant()))
             $st.FontSize = 11; $st.FontWeight = [System.Windows.FontWeights]::SemiBold
             $color = if ($sectionColors.ContainsKey($section)) { $sectionColors[$section] } else { "#9CA3AF" }
             $st.Foreground = (Get-CachedBrush $color); $st.Margin = [System.Windows.Thickness]::new(0, 10, 0, 4)
@@ -31168,10 +31600,10 @@ function Refresh-WindowsErrorsTab {
             Invoke-UiAction "Windows errors: clear FTH list" {
                 $r = Clear-FthTrackedApps
                 if ($r.Success) {
-                    $sender.Tag.Status.Text = "FTH list cleared. Restart any affected game for it to run at full speed again."
+                    $sender.Tag.Status.Text = (Get-ZeroHookUiText 'FTH list cleared. Restart any affected game for it to run at full speed again.')
                     $sender.Tag.Status.Foreground = $BrushGreen
                     $sender.Tag.Pill.Background = Get-CachedBrush "#14351F"
-                    $sender.Tag.Pill.Child.Text = "CLEARED"
+                    $sender.Tag.Pill.Child.Text = (Get-ZeroHookUiText 'CLEARED')
                     $sender.Tag.Pill.Child.Foreground = $BrushGreen
                     $sender.IsEnabled = $false
                 } else {
@@ -31338,9 +31770,9 @@ function Refresh-WindowsErrorsTab {
             param($sender, $eventArgs)
             $box = $sender.Tag
             if ($box.Visibility -eq [System.Windows.Visibility]::Visible) {
-                $box.Visibility = [System.Windows.Visibility]::Collapsed; $sender.Content = "Show details"
+                $box.Visibility = [System.Windows.Visibility]::Collapsed; $sender.Content = (Get-ZeroHookUiText 'Show details')
             } else {
-                $box.Visibility = [System.Windows.Visibility]::Visible; $sender.Content = "Hide details"
+                $box.Visibility = [System.Windows.Visibility]::Visible; $sender.Content = (Get-ZeroHookUiText 'Hide details')
             }
         })
         $btnCopy = New-Object System.Windows.Controls.Button
@@ -31350,7 +31782,7 @@ function Refresh-WindowsErrorsTab {
         $btnCopy.Tag = ((Format-ProblemEventsText -Groups @($g)) -join "`r`n") + "`r`n`r`n" + $e.Raw
         $btnCopy.Add_Click({
             param($sender, $eventArgs)
-            try { [System.Windows.Clipboard]::SetText([string]$sender.Tag); $sender.Content = "Copied" } catch { $sender.Content = "Copy failed" }
+            try { [System.Windows.Clipboard]::SetText([string]$sender.Tag); $sender.Content = (Get-ZeroHookUiText 'Copied') } catch { $sender.Content = (Get-ZeroHookUiText 'Copy failed') }
         })
         [void]$buttons.Children.Add($btnDetails)
         [void]$buttons.Children.Add($btnCopy)
@@ -31365,7 +31797,7 @@ function Refresh-WindowsErrorsTab {
             $btnCrashFile.Add_Click({
                 param($sender, $eventArgs)
                 Invoke-UiAction "Windows errors: copy crash file" {
-                    if (Copy-CrashFileToDesktop -Path ([string]$sender.Tag)) { $sender.Content = "Copied" }
+                    if (Copy-CrashFileToDesktop -Path ([string]$sender.Tag)) { $sender.Content = (Get-ZeroHookUiText 'Copied') }
                 }
             })
             [void]$buttons.Children.Add($btnCrashFile)
@@ -31458,7 +31890,7 @@ $ThemeResources
 
     $win.FindName("BtnStatusRescan").Add_Click({
         $win.Cursor = [System.Windows.Input.Cursors]::Wait
-        $statusSummary.Text = "Rescanning overlays..."
+        $statusSummary.Text = (Get-ZeroHookUiText 'Rescanning overlays...')
         Invoke-UiYield
         try {
             Update-Dashboard -Filter "NONE"
@@ -31832,7 +32264,7 @@ $ThemeResources
             $pcPill.Margin = [System.Windows.Thickness]::new(8, 0, 0, 0)
             $pcPill.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
             $pcTxt = New-Object System.Windows.Controls.TextBlock
-            $pcTxt.Text = "On this PC"
+            $pcTxt.Text = (Get-ZeroHookUiText 'On this PC')
             $pcTxt.FontSize = 10.5
             $pcTxt.FontWeight = [System.Windows.FontWeights]::SemiBold
             $pcTxt.Foreground = (Get-CachedBrush "#38BDF8")
@@ -35076,7 +35508,7 @@ function Initialize-DpcLatencyTab {
     $CmbDpcSeconds.Items.Clear()
     foreach ($secOpt in @(15, 30, 60, 120)) {
         $ci = New-Object System.Windows.Controls.ComboBoxItem
-        $ci.Content = "$secOpt seconds"
+        $ci.Content = ((Get-ZeroHookUiText '{0} seconds') -f $secOpt)
         $ci.Tag = $secOpt
         [void]$CmbDpcSeconds.Items.Add($ci)
     }
@@ -35192,11 +35624,11 @@ function Initialize-DpcLatencyTab {
             if (Save-DpcBaseline -Snapshot $ctx.LastSnapshot) {
                 Update-DpcBaselineUi
                 Update-DpcReportDisplay
-                $TxtDpcStatus.Text = "Saved baseline ($($ctx.LastSnapshot.GpuSummary)). Run a check after changing your driver to compare."
+                $TxtDpcStatus.Text = ((Get-ZeroHookUiText 'Saved baseline ({0}). Run a check after changing your driver to compare.') -f $ctx.LastSnapshot.GpuSummary)
                 $TxtDpcStatus.Foreground = (Get-CachedBrush "#4ADE80")
                 Write-DiagnosticLog -Level "INFO" -Source "DIAG" -Message "Saved DPC baseline: gpu=$($ctx.LastSnapshot.GpuSummary) | duration=$($ctx.LastSnapshot.Seconds)s | ts=$($ctx.LastSnapshot.Timestamp)"
             } else {
-                $TxtDpcStatus.Text = "Could not save DPC baseline."
+                $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Could not save DPC baseline.')
                 $TxtDpcStatus.Foreground = (Get-CachedBrush "#F87171")
             }
         })
@@ -35209,7 +35641,7 @@ function Initialize-DpcLatencyTab {
             [void](Remove-DpcBaseline)
             Update-DpcBaselineUi
             Update-DpcReportDisplay
-            $TxtDpcStatus.Text = "Saved DPC baseline cleared."
+            $TxtDpcStatus.Text = (Get-ZeroHookUiText 'Saved DPC baseline cleared.')
             $TxtDpcStatus.Foreground = (Get-CachedBrush "#38BDF8")
             Write-DiagnosticLog -Level "INFO" -Source "DIAG" -Message "Cleared saved DPC baseline."
         })
@@ -35392,11 +35824,11 @@ function Get-MsiInterruptFindings {
     $legacyCapable = @($all | Where-Object { (-not $_.MsiOn) -and ($_.MsiSupportedByHw -eq $true) })
     if ($legacyCapable.Count -gt 0) {
         $names = (@($legacyCapable | ForEach-Object { "$($_.Category): $($_.Name)" }) -join "; ")
-        [void]$findings.Add("$($legacyCapable.Count) device(s) use legacy Line IRQ even though hardware supports MSI/MSI-X ($names). Switching MSI-capable GPU, audio, NIC or USB controllers to MSI avoids shared IRQ stalls.")
+        [void]$findings.Add(((Get-ZeroHookUiText '{0} device(s) use legacy Line IRQ even though hardware supports MSI/MSI-X ({1}). Switching MSI-capable GPU, audio, NIC or USB controllers to MSI avoids shared IRQ stalls.') -f $legacyCapable.Count, $names))
     } else {
         $legacyAny = @($all | Where-Object { -not $_.MsiOn })
         if ($legacyAny.Count -ge 2) {
-            [void]$findings.Add("$($legacyAny.Count) controllers use legacy Line IRQ, which can share interrupt lines and add DPC/ISR contention.")
+            [void]$findings.Add(((Get-ZeroHookUiText '{0} controllers use legacy Line IRQ, which can share interrupt lines and add DPC/ISR contention.') -f $legacyAny.Count))
         }
     }
     $singleCoreGroups = @{}
@@ -35407,7 +35839,7 @@ function Get-MsiInterruptFindings {
     }
     foreach ($cKey in ($singleCoreGroups.Keys | Sort-Object)) {
         if ($singleCoreGroups[$cKey].Count -ge 2) {
-            [void]$findings.Add("Multiple high-bandwidth controllers are manually pinned to CPU ${cKey}: $($singleCoreGroups[$cKey] -join ', '). Spread GPU, NIC and USB interrupts across separate cores.")
+            [void]$findings.Add(((Get-ZeroHookUiText 'Multiple high-bandwidth controllers are manually pinned to CPU {0}: {1}. Spread GPU, NIC and USB interrupts across separate cores.') -f $cKey, ($singleCoreGroups[$cKey] -join ', ')))
         }
     }
     return [PSCustomObject]@{
@@ -35479,7 +35911,7 @@ function Refresh-MsiAffinityTab {
 
     if ($devs.Count -eq 0) {
         $empty = New-Object System.Windows.Controls.TextBlock
-        $empty.Text = "No PCI GPU, network, storage, USB or audio controllers could be enumerated."
+        $empty.Text = (Get-ZeroHookUiText 'No PCI GPU, network, storage, USB or audio controllers could be enumerated.')
         $empty.Foreground = Get-CachedBrush "#A1A1AA"
         $empty.Margin = [System.Windows.Thickness]::new(4, 8, 4, 8)
         [void]$MsiPanel.Children.Add($empty)
@@ -35498,7 +35930,7 @@ function Refresh-MsiAffinityTab {
         $banner.Background = Get-CachedBrush "#2A2410"
         $banner.BorderBrush = Get-CachedBrush "#854D0E"
         $bHdr = New-Object System.Windows.Controls.TextBlock
-        $bHdr.Text = "WORTH CHECKING (READ-ONLY)"
+        $bHdr.Text = (Get-ZeroHookUiText 'WORTH CHECKING (READ-ONLY)')
         $bHdr.FontSize = 11; $bHdr.FontWeight = [System.Windows.FontWeights]::Bold
         $bHdr.Foreground = Get-CachedBrush "#FBBF24"
         [void]$bStack.Children.Add($bHdr)
@@ -35511,7 +35943,7 @@ function Refresh-MsiAffinityTab {
             [void]$bStack.Children.Add($ft)
         }
         $bFoot = New-Object System.Windows.Controls.TextBlock
-        $bFoot.Text = "PC Diagnostics is read-only - ZeroHook never modifies PCI interrupt settings."
+        $bFoot.Text = (Get-ZeroHookUiText 'PC Diagnostics is read-only - ZeroHook never modifies PCI interrupt settings.')
         $bFoot.FontSize = 11; $bFoot.Foreground = Get-CachedBrush "#D4D4D8"
         $bFoot.Margin = [System.Windows.Thickness]::new(0, 5, 0, 0)
         [void]$bStack.Children.Add($bFoot)
@@ -35519,7 +35951,7 @@ function Refresh-MsiAffinityTab {
         $banner.Background = Get-CachedBrush "#102A1E"
         $banner.BorderBrush = Get-CachedBrush "#166534"
         $bOk = New-Object System.Windows.Controls.TextBlock
-        $bOk.Text = "All MSI-capable GPU, network, storage, USB and audio controllers are using Message-Signaled Interrupts with no single-core affinity conflicts."
+        $bOk.Text = (Get-ZeroHookUiText 'All MSI-capable GPU, network, storage, USB and audio controllers are using Message-Signaled Interrupts with no single-core affinity conflicts.')
         $bOk.FontSize = 12; $bOk.Foreground = Get-CachedBrush "#BBF7D0"
         $bOk.TextWrapping = [System.Windows.TextWrapping]::Wrap
         [void]$bStack.Children.Add($bOk)
@@ -36419,7 +36851,7 @@ $ThemeResources
         try {
             [System.Windows.Clipboard]::SetText(($state.VisibleLines -join "`r`n"))
             $txtNote.Text = (Get-ZeroHookUiText 'Copied {0} line(s).') -f $state.VisibleLines.Count
-        } catch { $txtNote.Text = "Could not copy." }
+        } catch { $txtNote.Text = (Get-ZeroHookUiText 'Could not copy.') }
     })
     $btnRaw.Add_Click({
         if (Test-Path -LiteralPath $ChangeJournalFile -PathType Leaf) {
@@ -40319,7 +40751,7 @@ $ThemeResources
                             $btnVkToggle.Foreground = Get-CachedBrush "#38BDF8"
                             $btnVkToggle.Tag = @{ Keep = $false; Targets = $steamVulkanTargets }
                         } else {
-                            $btnVkToggle.Content = "Also keep Vulkan overlay ($($steamVulkanTargets.Count))"
+                            $btnVkToggle.Content = ((Get-ZeroHookUiText 'Also keep Vulkan overlay ({0})') -f $steamVulkanTargets.Count)
                             $btnVkToggle.Foreground = Get-CachedBrush "#4ADE80"
                             $btnVkToggle.Tag = @{ Keep = $true; Targets = $steamVulkanTargets }
                         }
@@ -40718,7 +41150,7 @@ $ThemeResources
         if ($key -eq "FTH" -and $fthInfo.Supported -and $fthInfo.Readable -and @($fthInfo.Entries).Count -gt 0) {
             $extra = New-Object System.Windows.Controls.TextBlock
             $names = @($fthInfo.Entries | Select-Object -First 5 | ForEach-Object { $_.ExeName }) -join ", "
-            $extra.Text = "Currently tracked by FTH on this PC ($(@($fthInfo.Entries).Count)): $names"
+            $extra.Text = ((Get-ZeroHookUiText 'Currently tracked by FTH on this PC ({0}): {1}') -f @($fthInfo.Entries).Count, $names)
             $extra.FontSize = 11.5
             $extra.Foreground = (Get-CachedBrush "#FBBF24")
             $extra.TextWrapping = [System.Windows.TextWrapping]::Wrap
@@ -41190,7 +41622,7 @@ $ThemeResources
                 $ppMsg.Foreground = (Get-CachedBrush "#4ADE80")
             } else {
                 $btnPp.Visibility = [System.Windows.Visibility]::Collapsed
-                $ppMsg.Text = "GPU Power percent polling is off."
+                $ppMsg.Text = (Get-ZeroHookUiText 'GPU Power percent polling is off.')
                 $ppMsg.Foreground = (Get-CachedBrush "#4ADE80")
             }
         }
@@ -41206,7 +41638,7 @@ $ThemeResources
                     if (-not $ok) { return }
                     $r = Invoke-SetAfterburnerPowerPercent -Disable -AllowCloseRunning
                     if (-not $r.Ok) { Show-ZeroHookMessage -Title "MSI Afterburner" -Kind Warning -Heading "Could not update MSI Afterburner" -Text "$($r.Error)"; return }
-                    $status.Text = "Disabled Power percent polling in Profiles\MSIAfterburner.cfg."
+                    $status.Text = (Get-ZeroHookUiText 'Disabled Power percent polling in Profiles\MSIAfterburner.cfg.')
                     $status.Foreground = (Get-CachedBrush "#4ADE80")
                 } elseif ($mode -eq "restore" -and $cur.DisabledByZeroHook.Count -gt 0) {
                     $ok = Show-ZeroHookMessage -Title "MSI Afterburner" -Kind Question -Heading "Restore Power percent polling?" `
@@ -41215,7 +41647,7 @@ $ThemeResources
                     if (-not $ok) { return }
                     $r = Invoke-SetAfterburnerPowerPercent -AllowCloseRunning
                     if (-not $r.Ok) { Show-ZeroHookMessage -Title "MSI Afterburner" -Kind Warning -Heading "Could not restore MSI Afterburner" -Text "$($r.Error)"; return }
-                    $status.Text = "Restored Power percent polling in Profiles\MSIAfterburner.cfg."
+                    $status.Text = (Get-ZeroHookUiText 'Restored Power percent polling in Profiles\MSIAfterburner.cfg.')
                     $status.Foreground = (Get-CachedBrush "#38BDF8")
                 }
                 & $syncPpBtn
