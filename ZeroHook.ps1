@@ -9995,6 +9995,350 @@ function Get-ZeroHookUiText {
   {
     "en": "Firefox and Opera still update when you open them. Chrome and Edge stop checking in the background: open their About page to update them. Office updates from File > Account > Update Options. Dell Update, Dell Command | Update and SupportAssist need their Dell Client Management Service running: untick this before you use them. Leave this off on a laptop with anti-theft software.",
     "zh": "Firefox \u548c Opera \u6253\u5f00\u65f6\u4ecd\u4f1a\u66f4\u65b0\u3002Chrome \u4e0e Edge \u505c\u6b62\u540e\u53f0\u68c0\u67e5\uff0c\u8bf7\u6253\u5f00\u5173\u4e8e\u9875\u9762\u66f4\u65b0\u3002Office \u53ef\u5728\u6587\u4ef6 > \u8d26\u6237 > \u66f4\u65b0\u9009\u9879\u66f4\u65b0\u3002Dell Update\u3001Dell Command Update \u548c SupportAssist \u9700\u8981 Dell Client Management Service \u8fd0\u884c\uff0c\u4f7f\u7528\u524d\u8bf7\u53d6\u6d88\u52fe\u9009\u3002\u6709\u9632\u76d7\u8f6f\u4ef6\u7684\u7b14\u8bb0\u672c\u5e94\u4fdd\u6301\u6b64\u9879\u5173\u95ed\u3002"
+  },
+  {
+    "en": "Fault Tolerant Heap (FTH) off",
+    "zh": "\u5173\u95ed\u5bb9\u9519\u5806\uff08FTH\uff09"
+  },
+  {
+    "en": "x64 Windows only, needs restart",
+    "zh": "\u4ec5 x64 Windows\uff0c\u9700\u8981\u91cd\u542f"
+  },
+  {
+    "en": "Stops Windows adding games to Fault Tolerant Heap after repeated crashes. FTH adds heavy memory checks that can cut FPS and cause stutters until cleared. Turning this on clears any existing FTH entries right away and prevents new ones after a restart. Safe for gaming; older crash-prone apps lose that automatic workaround.",
+    "zh": "\u963b\u6b62 Windows \u5728\u6e38\u620f\u53cd\u590d\u5d29\u6e83\u540e\u5c06\u5176\u52a0\u5165\u5bb9\u9519\u5806\u3002FTH \u4f1a\u589e\u52a0\u5927\u91cf\u5185\u5b58\u68c0\u67e5\uff0c\u53ef\u80fd\u964d\u4f4e\u5e27\u7387\u53ca\u9020\u6210\u5361\u987f\u3002\u542f\u7528\u7acb\u5373\u6e05\u9664\u73b0\u6709 FTH \u6761\u76ee\uff0c\u5e76\u5728\u91cd\u542f\u540e\u963b\u6b62\u65b0\u589e\u6761\u76ee\u3002\u65e7\u7248\u5bb9\u6613\u5d29\u6e83\u7684\u5e94\u7528\u4f1a\u5931\u53bb\u8fd9\u4e00\u81ea\u52a8\u517c\u5bb9\u63aa\u65bd\u3002"
+  },
+  {
+    "en": "Sleep Study and Power Efficiency Diagnostics off",
+    "zh": "\u5173\u95ed\u7761\u7720\u7814\u7a76\u4e0e\u7535\u6e90\u6548\u7387\u8bca\u65ad"
+  },
+  {
+    "en": "Best for desktops",
+    "zh": "\u9002\u5408\u53f0\u5f0f\u673a"
+  },
+  {
+    "en": "Turns off Windows' Modern Standby Sleep Study and power diagnostic trace logs plus the Power Efficiency Diagnostics scheduled task. Safe on desktops; leave this off on a laptop or handheld if you use powercfg /sleepstudy to check battery drain.",
+    "zh": "\u5173\u95ed Windows Modern Standby \u7761\u7720\u7814\u7a76\u3001\u7535\u6e90\u8bca\u65ad\u8ddf\u8e2a\u65e5\u5fd7\u53ca Power Efficiency Diagnostics \u8ba1\u5212\u4efb\u52a1\u3002\u9002\u5408\u53f0\u5f0f\u673a\uff1b\u82e5\u7b14\u8bb0\u672c\u6216\u638c\u673a\u9700\u8981\u4f7f\u7528 powercfg /sleepstudy \u6392\u67e5\u8017\u7535\uff0c\u8bf7\u52ff\u542f\u7528\u3002"
+  },
+  {
+    "en": "MMCSS background CPU reserve (20% -> 10%)",
+    "zh": "MMCSS \u540e\u53f0 CPU \u4fdd\u7559\u6bd4\u4f8b\uff0820% \u2192 10%\uff09"
+  },
+  {
+    "en": "Needs restart",
+    "zh": "\u9700\u8981\u91cd\u542f"
+  },
+  {
+    "en": "Lowers the CPU share Windows' Multimedia Class Scheduler reserves for background tasks from 20% to 10% (the lowest value Windows allows), letting games and audio use up to 90% under heavy CPU load. Modest effect; takes effect after a restart.",
+    "zh": "\u5c06 Windows \u591a\u5a92\u4f53\u7c7b\u8c03\u5ea6\u7a0b\u5e8f\u4e3a\u540e\u53f0\u4efb\u52a1\u4fdd\u7559\u7684 CPU \u4efd\u989d\u4ece 20% \u964d\u81f3 10%\uff08Windows \u5141\u8bb8\u7684\u6700\u4f4e\u503c\uff09\uff0c\u4f7f\u6e38\u620f\u53ca\u97f3\u9891\u5728\u9ad8 CPU \u8d1f\u8f7d\u65f6\u6700\u591a\u4f7f\u7528 90%\u3002\u6548\u679c\u6709\u9650\uff0c\u91cd\u542f\u540e\u751f\u6548\u3002"
+  },
+  {
+    "en": "Windows Dynamic Lighting off",
+    "zh": "\u5173\u95ed Windows \u52a8\u6001\u7167\u660e"
+  },
+  {
+    "en": "Windows 11 23H2+",
+    "zh": "Windows 11 23H2+"
+  },
+  {
+    "en": "Turns off Windows 11's built-in RGB lighting controller (Settings > Personalization > Dynamic Lighting). Useful if it conflicts with your RGB app or hardware-saved lighting. Leave this off if you use Windows Dynamic Lighting to control your RGB instead of vendor apps.",
+    "zh": "\u5173\u95ed Windows 11 \u81ea\u5e26\u7684 RGB \u706f\u5149\u63a7\u5236\uff08\u8bbe\u7f6e > \u4e2a\u6027\u5316 > \u52a8\u6001\u7167\u660e\uff09\u3002\u5728\u5176\u4e0e RGB \u5e94\u7528\u6216\u8bbe\u5907\u4fdd\u5b58\u7684\u706f\u5149\u51b2\u7a81\u65f6\u6709\u7528\u3002\u5982\u679c\u4f7f\u7528 Windows \u52a8\u6001\u7167\u660e\u800c\u975e\u5382\u5546\u5e94\u7528\u6765\u63a7\u5236 RGB\uff0c\u8bf7\u52ff\u542f\u7528\u3002"
+  },
+  {
+    "en": "Network adapter (NIC) power-saving off",
+    "zh": "\u5173\u95ed\u7f51\u7edc\u9002\u914d\u5668\uff08NIC\uff09\u8282\u80fd"
+  },
+  {
+    "en": "Turns off Ethernet power-saving features exposed by your PCI network driver (such as Energy-Efficient Ethernet, Green Ethernet, DMA Coalescing and System Idle Power Saver). Can reduce network latency spikes and periodic micro-stutters in online games. Adds slight idle power draw on laptops. Takes effect after a restart; your exact original adapter values are saved for Restore.",
+    "zh": "\u5173\u95ed PCI \u7f51\u5361\u9a71\u52a8\u63d0\u4f9b\u7684\u4ee5\u592a\u7f51\u8282\u80fd\u529f\u80fd\uff08\u5982 Energy-Efficient Ethernet\u3001Green Ethernet\u3001DMA Coalescing\u3001System Idle Power Saver\uff09\u3002\u53ef\u80fd\u51cf\u5c11\u7f51\u7edc\u5ef6\u8fdf\u5cf0\u503c\u548c\u5728\u7ebf\u6e38\u620f\u5468\u671f\u6027\u5361\u987f\u3002\u7b14\u8bb0\u672c\u7a7a\u95f2\u529f\u8017\u53ef\u80fd\u7565\u6709\u589e\u52a0\u3002\u91cd\u542f\u540e\u751f\u6548\uff0c\u6062\u590d\u65f6\u4f7f\u7528\u539f\u59cb\u7f51\u5361\u503c\u3002"
+  },
+  {
+    "en": "USB power-saving off: Selective Suspend & USB 3 LPM (AC power)",
+    "zh": "\u5173\u95ed USB \u8282\u80fd\uff1a\u9009\u62e9\u6027\u6682\u505c\u53ca USB 3 LPM\uff08\u4ea4\u6d41\u4f9b\u7535\uff09"
+  },
+  {
+    "en": "Desktops only, no restart needed",
+    "zh": "\u4ec5\u53f0\u5f0f\u673a\uff0c\u65e0\u9700\u91cd\u542f"
+  },
+  {
+    "en": "Turns off Windows' USB Selective Suspend and USB 3 Link Power Management (U1/U2 link sleep) on AC power in your active power plan so Windows stops putting USB hubs, mice, keyboards, headsets and USB DACs to sleep between inputs. Desktops only (disabled on laptops and handhelds to save battery). Takes effect immediately; your exact original power-plan values are saved for Restore.",
+    "zh": "\u5173\u95ed\u5f53\u524d\u7535\u6e90\u8ba1\u5212\u5728\u4ea4\u6d41\u4f9b\u7535\u65f6\u7684 USB \u9009\u62e9\u6027\u6682\u505c\u53ca USB 3 \u94fe\u8def\u7535\u6e90\u7ba1\u7406\uff08U1/U2 \u94fe\u8def\u7761\u7720\uff09\uff0c\u907f\u514d USB \u96c6\u7ebf\u5668\u3001\u9f20\u6807\u3001\u952e\u76d8\u3001\u8033\u673a\u53ca USB DAC \u5728\u8f93\u5165\u95f4\u9694\u4f11\u7720\u3002\u4ec5\u53f0\u5f0f\u673a\uff08\u7b14\u8bb0\u672c\u53ca\u638c\u673a\u4e0d\u63d0\u4f9b\uff0c\u4ee5\u8282\u7701\u7535\u91cf\uff09\u3002\u7acb\u5373\u751f\u6548\uff0c\u539f\u59cb\u7535\u6e90\u8ba1\u5212\u503c\u5df2\u4fdd\u5b58\u4ee5\u4f9b\u6062\u590d\u3002"
+  },
+  {
+    "en": "PCIe Link State Power Management off (AC power)",
+    "zh": "\u5173\u95ed PCIe \u94fe\u8def\u72b6\u6001\u7535\u6e90\u7ba1\u7406\uff08\u4ea4\u6d41\u4f9b\u7535\uff09"
+  },
+  {
+    "en": "Turns off PCI Express Active State Power Management (ASPM) on AC power in your active power plan so GPUs and NVMe drives don't enter low-power PCIe link states and wake with latency spikes. Desktops only (disabled on laptops and handhelds to save battery). Takes effect immediately; your exact original power-plan value is saved for Restore.",
+    "zh": "\u5173\u95ed\u5f53\u524d\u7535\u6e90\u8ba1\u5212\u5728\u4ea4\u6d41\u4f9b\u7535\u65f6\u7684 PCIe ASPM\uff0c\u907f\u514d GPU \u53ca NVMe \u78c1\u76d8\u8fdb\u5165\u4f4e\u529f\u8017\u94fe\u8def\u72b6\u6001\u540e\u5524\u9192\u4ea7\u751f\u5ef6\u8fdf\u5cf0\u503c\u3002\u4ec5\u53f0\u5f0f\u673a\uff08\u7b14\u8bb0\u672c\u53ca\u638c\u673a\u4e0d\u63d0\u4f9b\uff0c\u4ee5\u8282\u7701\u7535\u91cf\uff09\u3002\u7acb\u5373\u751f\u6548\uff0c\u539f\u59cb\u7535\u6e90\u8ba1\u5212\u503c\u5df2\u4fdd\u5b58\u4ee5\u4f9b\u6062\u590d\u3002"
+  },
+  {
+    "en": "Windows Fast Startup off",
+    "zh": "\u5173\u95ed Windows \u5feb\u901f\u542f\u52a8"
+  },
+  {
+    "en": "No restart needed; keeps Hibernate",
+    "zh": "\u65e0\u9700\u91cd\u542f\uff1b\u4fdd\u7559\u4f11\u7720"
+  },
+  {
+    "en": "Turns off Windows Fast Startup (HiberbootEnabled = 0) while leaving normal Hibernate intact. With Fast Startup on, Shut down hibernates the kernel and drivers instead of doing a clean cold boot, which can carry stale GPU/NVMe driver states, multi-day uptime and stuck Windows Updates across shutdowns. Cold boot takes ~2-4 seconds longer on an NVMe SSD. Takes effect on your next Shut down; your original value is saved for Restore.",
+    "zh": "\u5173\u95ed Windows \u5feb\u901f\u542f\u52a8\uff08HiberbootEnabled = 0\uff09\uff0c\u4fdd\u7559\u666e\u901a\u4f11\u7720\u3002\u5feb\u901f\u542f\u52a8\u5f00\u542f\u65f6\uff0c\u5173\u673a\u5c06\u5185\u6838\u53ca\u9a71\u52a8\u4f11\u7720\u800c\u975e\u5b8c\u5168\u51b7\u542f\u52a8\uff0c\u53ef\u80fd\u4fdd\u7559\u8fc7\u671f\u7684 GPU/NVMe \u9a71\u52a8\u72b6\u6001\u3001\u591a\u65e5\u8fd0\u884c\u65f6\u95f4\u53ca\u5361\u4f4f\u7684 Windows \u66f4\u65b0\u3002NVMe SSD \u51b7\u542f\u52a8\u53ef\u80fd\u591a\u8017\u65f6\u7ea6 2\u20134 \u79d2\u3002\u4e0b\u6b21\u5173\u673a\u751f\u6548\uff0c\u539f\u59cb\u503c\u5df2\u4fdd\u5b58\u4ee5\u4f9b\u6062\u590d\u3002"
+  },
+  {
+    "en": "File Explorer background preloading off",
+    "zh": "\u5173\u95ed\u8d44\u6e90\u7ba1\u7406\u5668\u540e\u53f0\u9884\u52a0\u8f7d"
+  },
+  {
+    "en": "Windows 11; sign-out or restart Explorer",
+    "zh": "Windows 11\uff1b\u6ce8\u9500\u6216\u91cd\u542f\u8d44\u6e90\u7ba1\u7406\u5668"
+  },
+  {
+    "en": "Turns off Windows 11's File Explorer background preloading (Folder Options > View > 'Enable window preloading for faster launch times', ShouldPrelaunchFileExplorer = 0). Stops Windows pre-launching a hidden File Explorer window in the background, saving ~35-70 MB of RAM at the cost of a slightly slower first File Explorer open (~100-200 ms). Works on Home, Pro and Enterprise without locking Folder Options. Takes effect after signing out or restarting Explorer; your original value is saved for Restore.",
+    "zh": "\u5173\u95ed Windows 11 \u6587\u4ef6\u8d44\u6e90\u7ba1\u7406\u5668\u540e\u53f0\u9884\u52a0\u8f7d\uff08\u6587\u4ef6\u5939\u9009\u9879 > \u67e5\u770b > \u542f\u7528\u7a97\u53e3\u9884\u52a0\u8f7d\u4ee5\u52a0\u5feb\u542f\u52a8\uff0cShouldPrelaunchFileExplorer = 0\uff09\u3002\u505c\u6b62\u540e\u53f0\u9884\u542f\u52a8\u9690\u85cf\u8d44\u6e90\u7ba1\u7406\u5668\u7a97\u53e3\uff0c\u53ef\u8282\u7701\u7ea6 35\u201370 MB \u5185\u5b58\uff0c\u4f46\u9996\u6b21\u6253\u5f00\u53ef\u80fd\u6162\u7ea6 100\u2013200 ms\u3002\u652f\u6301\u5bb6\u5ead\u7248\u3001\u4e13\u4e1a\u7248\u53ca\u4f01\u4e1a\u7248\uff0c\u4e0d\u9501\u5b9a\u6587\u4ef6\u5939\u9009\u9879\u3002\u6ce8\u9500\u6216\u91cd\u542f\u8d44\u6e90\u7ba1\u7406\u5668\u540e\u751f\u6548\uff0c\u539f\u59cb\u503c\u5df2\u4fdd\u5b58\u3002"
+  },
+  {
+    "en": "Win32 Long Paths enabled",
+    "zh": "\u542f\u7528 Win32 \u957f\u8def\u5f84"
+  },
+  {
+    "en": "Needs restart; helps modded games",
+    "zh": "\u9700\u8981\u91cd\u542f\uff1b\u6709\u52a9\u4e8e\u6a21\u7ec4\u6e38\u620f"
+  },
+  {
+    "en": "Removes Windows' legacy 260-character file path limit for long-path-aware apps (LongPathsEnabled = 1, same as Windows' 'Enable Win32 long paths' setting). Prevents path-too-long errors with deeply nested modded games (Vortex, MO2, Wabbajack, Steam Workshop), Git repos and 7-Zip archives. Safe for older apps (Windows only lifts the limit for apps that opt in via their manifest, so legacy apps and some File Explorer dialogs still use 260 characters). Needs a restart; your original value is saved for Restore.",
+    "zh": "\u4e3a\u652f\u6301\u957f\u8def\u5f84\u7684\u5e94\u7528\u89e3\u9664 Windows \u4f20\u7edf 260 \u5b57\u7b26\u8def\u5f84\u9650\u5236\uff08LongPathsEnabled = 1\uff0c\u7b49\u540c\u542f\u7528 Win32 \u957f\u8def\u5f84\uff09\u3002\u907f\u514d\u6df1\u5c42\u6e38\u620f\u6a21\u7ec4\u76ee\u5f55\uff08Vortex\u3001MO2\u3001Wabbajack\u3001Steam Workshop\uff09\u3001Git \u4ed3\u5e93\u53ca 7-Zip \u538b\u7f29\u5305\u8def\u5f84\u8fc7\u957f\u9519\u8bef\u3002\u53ea\u5bf9\u5728\u6e05\u5355\u4e2d\u58f0\u660e\u652f\u6301\u7684\u5e94\u7528\u751f\u6548\uff0c\u65e7\u5e94\u7528\u548c\u90e8\u5206\u8d44\u6e90\u7ba1\u7406\u5668\u5bf9\u8bdd\u6846\u4ecd\u6709 260 \u5b57\u7b26\u9650\u5236\u3002\u9700\u8981\u91cd\u542f\uff0c\u539f\u59cb\u503c\u5df2\u4fdd\u5b58\u3002"
+  },
+  {
+    "en": "Taskbar 'End task' button",
+    "zh": "\u4efb\u52a1\u680f\u53f3\u952e\u7ed3\u675f\u4efb\u52a1"
+  },
+  {
+    "en": "Windows 11 23H2+; sign-out or restart Explorer",
+    "zh": "Windows 11 23H2+\uff1b\u6ce8\u9500\u6216\u91cd\u542f\u8d44\u6e90\u7ba1\u7406\u5668"
+  },
+  {
+    "en": "Turns on Windows 11's built-in End task option in the taskbar right-click menu (Settings > System > For developers / Advanced > End task, TaskbarEndTask = 1) so you can force-close a frozen game straight from the taskbar without opening Task Manager. Does not turn on Windows Developer Mode. Note: it cannot force-close apps running as Administrator from a standard taskbar. Takes effect after signing out or restarting Explorer; your original value is saved for Restore.",
+    "zh": "\u5f00\u542f Windows 11 \u4efb\u52a1\u680f\u53f3\u952e\u83dc\u5355\u4e2d\u7684\u7ed3\u675f\u4efb\u52a1\uff08\u8bbe\u7f6e > \u7cfb\u7edf > \u5f00\u53d1\u8005/\u9ad8\u7ea7 > \u7ed3\u675f\u4efb\u52a1\uff0cTaskbarEndTask = 1\uff09\uff0c\u65e0\u9700\u6253\u5f00\u4efb\u52a1\u7ba1\u7406\u5668\u5373\u53ef\u5f3a\u5236\u5173\u95ed\u5361\u6b7b\u6e38\u620f\u3002\u4e0d\u4f1a\u542f\u7528\u5f00\u53d1\u8005\u6a21\u5f0f\u3002\u666e\u901a\u6743\u9650\u4efb\u52a1\u680f\u65e0\u6cd5\u5f3a\u5236\u5173\u95ed\u7ba1\u7406\u5458\u6743\u9650\u5e94\u7528\u3002\u6ce8\u9500\u6216\u91cd\u542f\u8d44\u6e90\u7ba1\u7406\u5668\u540e\u751f\u6548\uff0c\u539f\u59cb\u503c\u5df2\u4fdd\u5b58\u3002"
+  },
+  {
+    "en": "Startup app delay off (Explorer Serialize)",
+    "zh": "\u5173\u95ed\u767b\u5f55\u540e\u542f\u52a8\u5e94\u7528\u5ef6\u8fdf\uff08Explorer Serialize\uff09"
+  },
+  {
+    "en": "Best on SSDs; sign-in speed only, no FPS effect",
+    "zh": "\u9002\u5408 SSD\uff1b\u4ec5\u5f71\u54cd\u767b\u5f55\u901f\u5ea6\uff0c\u4e0d\u5f71\u54cd FPS"
+  },
+  {
+    "en": "Removes Windows Explorer's post-sign-in startup throttle (WaitForIdleState = 0 and StartupDelayInMSec = 0 under HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize). By default, Windows waits for CPU and disk idle (or a 10 s fallback) before launching user startup apps; setting both to 0 starts kept apps (like Steam, Discord or GPU tools) right after the desktop appears and helps them finish before ZeroHook's 60 s Auto-Run pass. Sign-in convenience only (no in-game FPS effect). Best on SSDs and modern CPUs: leave off on HDDs or slower PCs where launching everything at once can briefly lag the desktop. Undocumented Explorer setting; takes effect after sign-out or restart, and Restore removes both values.",
+    "zh": "\u79fb\u9664\u8d44\u6e90\u7ba1\u7406\u5668\u767b\u5f55\u540e\u542f\u52a8\u8282\u6d41\uff08HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize \u4e0b WaitForIdleState = 0\u3001StartupDelayInMSec = 0\uff09\u3002\u9ed8\u8ba4\u7b49\u5f85 CPU\u3001\u78c1\u76d8\u7a7a\u95f2\uff08\u6216 10 \u79d2\u540e\u56de\u9000\uff09\u518d\u542f\u52a8\u7528\u6237\u5e94\u7528\uff1b\u8bbe\u4e3a 0 \u540e\u4fdd\u7559\u7684\u5e94\u7528\uff08\u5982 Steam\u3001Discord\u3001GPU \u5de5\u5177\uff09\u5728\u684c\u9762\u51fa\u73b0\u65f6\u5373\u542f\u52a8\uff0c\u6709\u52a9\u4e8e\u5728 ZeroHook 60 \u79d2\u81ea\u52a8\u8fd0\u884c\u524d\u5b8c\u6210\u3002\u4ec5\u6539\u5584\u767b\u5f55\u4f53\u9a8c\uff0c\u4e0d\u63d0\u9ad8\u6e38\u620f\u5e27\u7387\u3002\u9002\u5408 SSD \u548c\u73b0\u4ee3 CPU\uff1bHDD \u6216\u6162\u7535\u8111\u540c\u65f6\u542f\u52a8\u53ef\u80fd\u5bfc\u81f4\u77ed\u6682\u5361\u987f\uff0c\u5e94\u4fdd\u6301\u5173\u95ed\u3002\u5c5e\u4e8e\u672a\u516c\u5f00\u6587\u6863\u7684 Explorer \u8bbe\u7f6e\uff0c\u6ce8\u9500\u6216\u91cd\u542f\u751f\u6548\uff0c\u6062\u590d\u65f6\u79fb\u9664\u8fd9\u4e24\u4e2a\u503c\u3002"
+  },
+  {
+    "en": "Snipping Tool background running off",
+    "zh": "\u5173\u95ed\u622a\u56fe\u5de5\u5177\u540e\u53f0\u8fd0\u884c"
+  },
+  {
+    "en": "Windows 11; keeps Win+Shift+S working",
+    "zh": "Windows 11\uff1b\u4fdd\u7559 Win+Shift+S"
+  },
+  {
+    "en": "Adds Snipping Tool (Microsoft.ScreenSketch_8wekyb3d8bbwe) to Windows' AppPrivacy background-deny policy so it stops keeping leftover copies running in the background after you take screenshots. Win+Shift+S, Print Screen, clipboard copy and screenshot notifications keep working normally; closing Snipping Tool exits it cleanly. Windows 11 only; unticking or Restore removes only this entry and hands control back to Windows Settings.",
+    "zh": "\u5c06\u622a\u56fe\u5de5\u5177\uff08Microsoft.ScreenSketch_8wekyb3d8bbwe\uff09\u52a0\u5165 Windows AppPrivacy \u540e\u53f0\u62d2\u7edd\u7b56\u7565\uff0c\u907f\u514d\u622a\u56fe\u540e\u5728\u540e\u53f0\u7559\u4e0b\u8fdb\u7a0b\u3002Win+Shift+S\u3001Print Screen\u3001\u526a\u8d34\u677f\u590d\u5236\u53ca\u622a\u56fe\u901a\u77e5\u6b63\u5e38\uff1b\u5173\u95ed\u622a\u56fe\u5de5\u5177\u65f6\u9000\u51fa\u3002\u4ec5 Windows 11\uff1b\u53d6\u6d88\u52fe\u9009\u6216\u6062\u590d\u53ea\u79fb\u9664\u6b64\u6761\u76ee\uff0c\u5c06\u63a7\u5236\u6743\u4ea4\u8fd8 Windows \u8bbe\u7f6e\u3002"
+  },
+  {
+    "en": "SysMain (SuperFetch) service off",
+    "zh": "\u5173\u95ed SysMain\uff08SuperFetch\uff09\u670d\u52a1"
+  },
+  {
+    "en": "SSDs only; mostly 8-16 GB RAM",
+    "zh": "\u4ec5 SSD\uff1b\u4e3b\u8981\u9002\u7528\u4e8e 8\u201316 GB \u5185\u5b58"
+  },
+  {
+    "en": "Disables Windows' SysMain (SuperFetch) service and its two maintenance tasks (ResPriStaticDbSync, WsSwapAssessmentTask), which pre-load frequently used apps into unused RAM and run working-set assessments in the background. SSDs only: leave this off if Windows or your games are on an HDD, where turning it off makes the PC noticeably slower. Mostly worth trying on 8-16 GB RAM SSD systems if you see background disk spikes in games; on 32 GB+ NVMe PCs it rarely changes FPS or stutters and can slightly slow down opening desktop apps.",
+    "zh": "\u7981\u7528 Windows SysMain \u670d\u52a1\u53ca\u4e24\u4e2a\u7ef4\u62a4\u4efb\u52a1\uff08ResPriStaticDbSync\u3001WsSwapAssessmentTask\uff09\uff0c\u5b83\u4eec\u4f1a\u5c06\u5e38\u7528\u5e94\u7528\u9884\u52a0\u8f7d\u5230\u7a7a\u95f2\u5185\u5b58\u5e76\u5728\u540e\u53f0\u8bc4\u4f30\u5de5\u4f5c\u96c6\u3002\u4ec5\u9002\u7528 SSD\uff1b\u7cfb\u7edf\u6216\u6e38\u620f\u5728 HDD \u4e0a\u8bf7\u52ff\u542f\u7528\uff0c\u5426\u5219\u4f1a\u660e\u663e\u53d8\u6162\u3002\u4e3b\u8981\u9002\u5408 8\u201316 GB \u5185\u5b58 SSD \u7535\u8111\u4e14\u6e38\u620f\u5b58\u5728\u540e\u53f0\u78c1\u76d8\u5cf0\u503c\u7684\u60c5\u51b5\uff1b32 GB \u4ee5\u4e0a NVMe \u7535\u8111\u901a\u5e38\u6ca1\u6709\u5e27\u7387\u6216\u5361\u987f\u6536\u76ca\uff0c\u4e14\u53ef\u80fd\u7565\u5fae\u964d\u4f4e\u684c\u9762\u5e94\u7528\u542f\u52a8\u901f\u5ea6\u3002"
+  },
+  {
+    "en": "Restore Selected - ZeroHook",
+    "zh": "\u6062\u590d\u9009\u4e2d\u9879 - ZeroHook"
+  },
+  {
+    "en": "Restore selected items",
+    "zh": "\u6062\u590d\u9009\u4e2d\u7684\u9879\u76ee"
+  },
+  {
+    "en": "Restore Selected",
+    "zh": "\u6062\u590d\u9009\u4e2d\u9879"
+  },
+  {
+    "en": "Block Selected - ZeroHook",
+    "zh": "\u62e6\u622a\u9009\u4e2d\u9879 - ZeroHook"
+  },
+  {
+    "en": "Block selected items",
+    "zh": "\u62e6\u622a\u9009\u4e2d\u7684\u9879\u76ee"
+  },
+  {
+    "en": "Block Selected",
+    "zh": "\u62e6\u622a\u9009\u4e2d\u9879"
+  },
+  {
+    "en": "Exclusions List - ZeroHook",
+    "zh": "\u6392\u9664\u540d\u5355 - ZeroHook"
+  },
+  {
+    "en": "Exclusions list",
+    "zh": "\u6392\u9664\u540d\u5355"
+  },
+  {
+    "en": "Save Exclusions",
+    "zh": "\u4fdd\u5b58\u6392\u9664\u540d\u5355"
+  },
+  {
+    "en": "selected to restore",
+    "zh": "\u9879\u5f85\u6062\u590d"
+  },
+  {
+    "en": "selected to block",
+    "zh": "\u9879\u5f85\u62e6\u622a"
+  },
+  {
+    "en": "excluded",
+    "zh": "\u9879\u5df2\u6392\u9664"
+  },
+  {
+    "en": "Was off",
+    "zh": "\u539f\u5148\u5173\u95ed"
+  },
+  {
+    "en": "Blocked",
+    "zh": "\u5df2\u62e6\u622a"
+  },
+  {
+    "en": "Kept",
+    "zh": "\u5df2\u4fdd\u7559"
+  },
+  {
+    "en": "ACTIVE",
+    "zh": "\u6d3b\u52a8"
+  },
+  {
+    "en": "Already on your Exclusions List: Block actions and Auto-Run leave these alone. Uncheck one to have it blocked again.",
+    "zh": "\u5df2\u5728\u6392\u9664\u540d\u5355\u4e2d\uff1a\u62e6\u622a\u64cd\u4f5c\u548c\u81ea\u52a8\u8fd0\u884c\u4e0d\u5904\u7406\u8fd9\u4e9b\u9879\u76ee\u3002\u53d6\u6d88\u52fe\u9009\u53ef\u518d\u6b21\u62e6\u622a\u3002"
+  },
+  {
+    "en": "Already off before ZeroHook first saw it, so ZeroHook didn't change it. Ticking it here switches it on.",
+    "zh": "ZeroHook \u9996\u6b21\u68c0\u6d4b\u5230\u65f6\u5df2\u5173\u95ed\uff0c\u56e0\u6b64\u6b64\u524d\u672a\u4fee\u6539\u3002\u6b64\u5904\u52fe\u9009\u4f1a\u5c06\u5176\u5f00\u542f\u3002"
+  },
+  {
+    "en": "Check the items you want to put back, then click Restore Selected. They go back to how they were before ZeroHook blocked them. 'Was off' marks an item that was already off before ZeroHook: the quick selects skip it, and ticking it yourself switches it on.",
+    "zh": "\u52fe\u9009\u8981\u6062\u590d\u7684\u9879\u76ee\u540e\u70b9\u51fb\u6062\u590d\u9009\u4e2d\u9879\uff0c\u5c06\u6062\u590d\u81f3 ZeroHook \u62e6\u622a\u524d\u72b6\u6001\u3002\u539f\u5148\u5173\u95ed\u8868\u793a\u6b64\u524d\u5df2\u5173\u95ed\uff1a\u5feb\u901f\u9009\u62e9\u4f1a\u8df3\u8fc7\u5b83\uff0c\u624b\u52a8\u52fe\u9009\u5219\u4f1a\u5c06\u5176\u5f00\u542f\u3002"
+  },
+  {
+    "en": "Check the items you want to block, then click Block Selected. Only items that are still active are listed. Items on your Exclusions List aren't, and neither are the items of an option you haven't ticked: tick the option to block those.",
+    "zh": "\u52fe\u9009\u8981\u62e6\u622a\u7684\u9879\u76ee\u5e76\u70b9\u51fb\u62e6\u622a\u9009\u4e2d\u9879\u3002\u4ec5\u5217\u51fa\u4ecd\u6d3b\u52a8\u7684\u9879\u76ee\uff1b\u6392\u9664\u540d\u5355\u4e2d\u7684\u9879\u76ee\u4ee5\u53ca\u672a\u52fe\u9009\u9009\u9879\u6d89\u53ca\u7684\u9879\u76ee\u4e0d\u4f1a\u5217\u51fa\uff0c\u52fe\u9009\u76f8\u5e94\u9009\u9879\u5373\u53ef\u62e6\u622a\u3002"
+  },
+  {
+    "en": "Checked items are never blocked. Saving puts back any newly checked item that ZeroHook blocked. Unchecked items are blocked again the next time you run a Block action.",
+    "zh": "\u52fe\u9009\u7684\u9879\u76ee\u4e0d\u4f1a\u88ab\u62e6\u622a\u3002\u4fdd\u5b58\u65f6\u6062\u590d\u65b0\u589e\u52fe\u9009\u4e14\u5df2\u88ab ZeroHook \u62e6\u622a\u7684\u9879\u76ee\uff1b\u53d6\u6d88\u52fe\u9009\u7684\u9879\u76ee\u5c06\u5728\u4e0b\u6b21\u6267\u884c\u62e6\u622a\u65f6\u518d\u6b21\u62e6\u622a\u3002"
+  },
+  {
+    "en": "On your Exclusions List, so it keeps starting with Windows",
+    "zh": "\u5df2\u5728\u6392\u9664\u540d\u5355\u4e2d\uff0c\u5c06\u7ee7\u7eed\u968f Windows \u542f\u52a8"
+  },
+  {
+    "en": "Starts with Windows now",
+    "zh": "\u5f53\u524d\u968f Windows \u542f\u52a8"
+  },
+  {
+    "en": "Starts with Windows: a policy keeps it on",
+    "zh": "\u968f Windows \u542f\u52a8\uff1a\u6709\u7b56\u7565\u4fdd\u6301\u542f\u7528"
+  },
+  {
+    "en": "Doesn't start with Windows (startup entry switched off)",
+    "zh": "\u4e0d\u968f Windows \u542f\u52a8\uff08\u542f\u52a8\u9879\u5df2\u5173\u95ed\uff09"
+  },
+  {
+    "en": "Doesn't start with Windows (empty startup entry)",
+    "zh": "\u4e0d\u968f Windows \u542f\u52a8\uff08\u542f\u52a8\u9879\u4e3a\u7a7a\uff09"
+  },
+  {
+    "en": "Doesn't start with Windows (no startup entry)",
+    "zh": "\u4e0d\u968f Windows \u542f\u52a8\uff08\u65e0\u542f\u52a8\u9879\uff09"
+  },
+  {
+    "en": "ALREADY EXCLUDED",
+    "zh": "\u5df2\u6392\u9664"
+  },
+  {
+    "en": "Network add-on DLL",
+    "zh": "\u7f51\u7edc\u6269\u5c55 DLL"
+  },
+  {
+    "en": "Overlay DLL",
+    "zh": "\u8986\u76d6\u5c42 DLL"
+  },
+  {
+    "en": "Vulkan layer",
+    "zh": "Vulkan \u5c42"
+  },
+  {
+    "en": "All",
+    "zh": "\u5168\u90e8"
+  },
+  {
+    "en": "Services",
+    "zh": "\u670d\u52a1"
+  },
+  {
+    "en": "Startup entries",
+    "zh": "\u542f\u52a8\u9879"
+  },
+  {
+    "en": "Scheduled tasks",
+    "zh": "\u8ba1\u5212\u4efb\u52a1"
+  },
+  {
+    "en": "Windows settings",
+    "zh": "Windows \u8bbe\u7f6e"
+  },
+  {
+    "en": "RGB & peripherals",
+    "zh": "RGB \u4e0e\u5916\u8bbe"
+  },
+  {
+    "en": "Recording & streaming",
+    "zh": "\u5f55\u5236\u4e0e\u76f4\u64ad"
+  },
+  {
+    "en": "Windows tweaks",
+    "zh": "Windows \u4f18\u5316"
+  },
+  {
+    "en": "enabled",
+    "zh": "\u5df2\u542f\u7528"
+  },
+  {
+    "en": "disabled",
+    "zh": "\u5df2\u7981\u7528"
+  },
+  {
+    "en": "blocked",
+    "zh": "\u5df2\u62e6\u622a"
+  },
+  {
+    "en": "Ready",
+    "zh": "\u5c31\u7eea"
+  },
+  {
+    "en": "Running",
+    "zh": "\u8fd0\u884c\u4e2d"
+  },
+  {
+    "en": "{0} {1}  |  {2} still active",
+    "zh": "{0} {1}  |  {2} \u9879\u4ecd\u6d3b\u52a8"
+  },
+  {
+    "en": "{0} {1}  |  {2} currently blocked  |  {3} total",
+    "zh": "{0} {1}  |  {2} \u9879\u5df2\u62e6\u622a  |  \u5171 {3} \u9879"
   }
 ]
 '@
@@ -33821,18 +34165,18 @@ $ThemeResources
     Convert-ZeroHookUiXml $PickerXaml
     $picker = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $PickerXaml))
     $picker.Owner = $Window
-    $picker.Title = $Title
+    $picker.Title = (Get-ZeroHookUiText $Title)
     if ($ZeroHookLogo) { $picker.Icon = $ZeroHookLogo }
     Enable-DarkTitleBar $picker
 
-    $picker.FindName("TxtHeading").Text = $Heading
-    $picker.FindName("TxtDescription").Text = $Description
+    $picker.FindName("TxtHeading").Text = (Get-ZeroHookUiText $Heading)
+    $picker.FindName("TxtDescription").Text = (Get-ZeroHookUiText $Description)
     $filterBox    = $picker.FindName("TxtFilterBox")
     $presetPanel  = $picker.FindName("PresetPanel")
     $itemsPanel   = $picker.FindName("ItemsPanel")
     $countText    = $picker.FindName("TxtPickCount")
     $btnConfirm   = $picker.FindName("BtnConfirm")
-    $btnConfirm.Content = $ConfirmLabel
+    $btnConfirm.Content = (Get-ZeroHookUiText $ConfirmLabel)
     $btnConfirm.Background = (Get-CachedBrush $ConfirmColor)
 
     $entries = [System.Collections.Generic.List[object]]::new()
@@ -33846,8 +34190,8 @@ $ThemeResources
     $updateState = {
         $checked = 0
         foreach ($e in $entries) { if ($e.CheckBox.IsChecked) { $checked++ } }
-        $countText.Text = if ($ActiveOnly) { "$checked $CheckedWord  |  $($entries.Count) still active" }
-                          else { "$checked $CheckedWord  |  $blockedTotal currently blocked  |  $($entries.Count) total" }
+        $countText.Text = if ($ActiveOnly) { (Get-ZeroHookUiText '{0} {1}  |  {2} still active') -f $checked, (Get-ZeroHookUiText $CheckedWord), $entries.Count }
+                          else { (Get-ZeroHookUiText '{0} {1}  |  {2} currently blocked  |  {3} total') -f $checked, (Get-ZeroHookUiText $CheckedWord), $blockedTotal, $entries.Count }
         foreach ($g in $groups) {
             $on = 0
             foreach ($ge in $g.Entries) { if ($ge.CheckBox.IsChecked) { $on++ } }
@@ -33873,12 +34217,12 @@ $ThemeResources
         $toggle = New-Object System.Windows.Controls.CheckBox
         $toggle.Margin = New-Object System.Windows.Thickness(0, 8, 0, 2)
         $header = New-Object System.Windows.Controls.TextBlock
-        $header.Text = "$($group.Name)  ($(@($group.Items).Count))"
+        $header.Text = "$(Get-ZeroHookUiText $group.Name)  ($(@($group.Items).Count))"
         $header.Foreground = if ($group.Pinned) { $BrushYellow } else { $BrushCyan }
         $header.FontWeight = [System.Windows.FontWeights]::Bold
         $header.FontSize = 12.5
         $toggle.Content = $header
-        if ($group.Pinned) { $toggle.ToolTip = "Already on your Exclusions List: Block actions and Auto-Run leave these alone. Uncheck one to have it blocked again." }
+        if ($group.Pinned) { $toggle.ToolTip = (Get-ZeroHookUiText "Already on your Exclusions List: Block actions and Auto-Run leave these alone. Uncheck one to have it blocked again.") }
         [void]$itemsPanel.Children.Add($toggle)
 
         $groupEntries = [System.Collections.Generic.List[object]]::new()
@@ -33898,20 +34242,20 @@ $ThemeResources
             # Restore Selected marks a blocked item that was already off before ZeroHook (see Show-SelectiveRestoreDialog)
             $wasOff = [bool]($c.IsBlocked -and $c.PSObject.Properties['WasOff'] -and $c.WasOff)
             if ($wasOff) {
-                $stateText.Text = "Was off"
+                $stateText.Text = (Get-ZeroHookUiText 'Was off')
                 $stateText.Foreground = $BrushMuted
             } elseif ($c.IsBlocked) {
-                $stateText.Text = "Blocked"
+                $stateText.Text = (Get-ZeroHookUiText 'Blocked')
                 $stateText.Foreground = $BrushGreen
             } elseif ($group.Pinned) {
                 # Under ALREADY EXCLUDED an item that is on was kept that way on purpose, so it gets no red pill
-                $stateText.Text = "Kept"
+                $stateText.Text = (Get-ZeroHookUiText 'Kept')
                 $stateText.Foreground = $BrushYellow
             } else {
                 $state.CornerRadius = New-Object System.Windows.CornerRadius(4)
                 $state.Padding = New-Object System.Windows.Thickness(0, 1, 0, 1)
                 $state.Background = $brushActiveBg
-                $stateText.Text = "ACTIVE"
+                $stateText.Text = (Get-ZeroHookUiText 'ACTIVE')
                 $stateText.Foreground = $BrushRed
                 $stateText.FontWeight = [System.Windows.FontWeights]::Bold
             }
@@ -33944,7 +34288,7 @@ $ThemeResources
 
             $box = New-Object System.Windows.Controls.CheckBox
             $box.Content = $row
-            $box.ToolTip = if ($wasOff) { "Already off before ZeroHook first saw it, so ZeroHook didn't change it. Ticking it here switches it on.`n$($txt.Tip)" } else { $txt.Tip }
+            $box.ToolTip = if ($wasOff) { "$(Get-ZeroHookUiText "Already off before ZeroHook first saw it, so ZeroHook didn't change it. Ticking it here switches it on.")`n$(Get-ZeroHookUiText $txt.Tip)" } else { Get-ZeroHookUiText $txt.Tip }
             $box.Margin = New-Object System.Windows.Thickness(22, 2, 0, 2)
             $box.IsChecked = [bool]($PrecheckExcluded -and $c.IsExcluded)
             [void]$itemsPanel.Children.Add($box)
@@ -33996,8 +34340,8 @@ $ThemeResources
         $hits = @($Candidates | Where-Object { & $presetMatch $_ }).Count
         if ($hits -eq 0 -and -not $ShowAllApps) { continue }
         $button = New-Object System.Windows.Controls.Button
-        $button.Content = "$($preset.Label) ($hits)"
-        if ($preset.ContainsKey('Tip')) { $button.ToolTip = $preset.Tip }
+        $button.Content = "$(Get-ZeroHookUiText $preset.Label) ($hits)"
+        if ($preset.ContainsKey('Tip')) { $button.ToolTip = (Get-ZeroHookUiText $preset.Tip) }
         $button.Tag = $preset.Match
         $button.Height = 28
         $button.FontSize = 12
@@ -36805,22 +37149,22 @@ $ThemeResources
         # doesn't start. It matters for unticking: that switches a switched-off entry back on (not a Store app's task
         # that was never on or that a policy turned off) and changes nothing when there is no entry.
         if (@($live | Where-Object { $_.IsExcluded -and -not $_.IsBlocked }).Count) {
-            $info.Text = "On your Exclusions List, so it keeps starting with Windows"; $info.Foreground = (Get-CachedBrush "#FBBF24")
+            $info.Text = (Get-ZeroHookUiText 'On your Exclusions List, so it keeps starting with Windows'); $info.Foreground = (Get-CachedBrush "#FBBF24")
         } elseif (@($live | Where-Object { -not $_.IsBlocked }).Count) {
-            $info.Text = "Starts with Windows now"; $info.Foreground = (Get-CachedBrush "#F87171")
+            $info.Text = (Get-ZeroHookUiText 'Starts with Windows now'); $info.Foreground = (Get-CachedBrush "#F87171")
         } elseif (@($store | Where-Object { $_.State -eq 4 }).Count) {
             # A Store app's startup task that a policy keeps on is not a block target (see Get-PackagedStartupItems)
-            $info.Text = "Starts with Windows: a policy keeps it on"; $info.Foreground = (Get-CachedBrush "#FBBF24")
+            $info.Text = (Get-ZeroHookUiText 'Starts with Windows: a policy keeps it on'); $info.Foreground = (Get-CachedBrush "#FBBF24")
         } elseif ($live.Count -gt 0 -or @($store | Where-Object { $_.State -in @(0, 1, 3) }).Count) {
             # Switched off in Windows' startup list (by ZeroHook, in Task Manager or in Settings > Apps > Startup),
             # a Store app's startup task that is off, or a shortcut ZeroHook moved out of the Startup folder
-            $info.Text = "Doesn't start with Windows (startup entry switched off)"; $info.Foreground = (Get-CachedBrush "#9CA3AF")
+            $info.Text = (Get-ZeroHookUiText 'Doesn''t start with Windows (startup entry switched off)'); $info.Foreground = (Get-CachedBrush "#9CA3AF")
         } elseif ($mine.Count -gt 0) {
             # Only an entry with no program in it
-            $info.Text = "Doesn't start with Windows (empty startup entry)"; $info.Foreground = (Get-CachedBrush "#9CA3AF")
+            $info.Text = (Get-ZeroHookUiText 'Doesn''t start with Windows (empty startup entry)'); $info.Foreground = (Get-CachedBrush "#9CA3AF")
         } else {
             # The launcher is not installed, or its own 'start with Windows' setting is off
-            $info.Text = "Doesn't start with Windows (no startup entry)"; $info.Foreground = (Get-CachedBrush "#9CA3AF")
+            $info.Text = (Get-ZeroHookUiText 'Doesn''t start with Windows (no startup entry)'); $info.Foreground = (Get-CachedBrush "#9CA3AF")
         }
         [System.Windows.Controls.Grid]::SetColumn($chk, 0); [System.Windows.Controls.Grid]::SetColumn($info, 1)
         [void]$g.Children.Add($chk); [void]$g.Children.Add($info)
@@ -37916,7 +38260,7 @@ $ThemeResources
         }
 
         $stBlock = New-Object System.Windows.Controls.TextBlock
-        $stBlock.Text = $stateText
+        $stBlock.Text = (Get-ZeroHookUiText $stateText)
         $stBlock.FontSize = 11.5
         $stBlock.FontWeight = [System.Windows.FontWeights]::SemiBold
         $stBlock.Foreground = (Get-CachedBrush $stateColor)
@@ -37940,12 +38284,12 @@ $ThemeResources
             [void]$tagBlock.Inlines.Add($rMid)
             [void]$tagBlock.Inlines.Add($rPost)
         } else {
-            $tagBlock.Text = "($shortNote)"
+            $tagBlock.Text = "($(Get-ZeroHookUiText $shortNote))"
         }
         [System.Windows.Controls.DockPanel]::SetDock($tagBlock, [System.Windows.Controls.Dock]::Right)
 
         $chk = New-Object System.Windows.Controls.CheckBox
-        $chk.Content = $prof.Name
+        $chk.Content = (Get-ZeroHookUiText $prof.Name)
         $chk.FontSize = 13.5
         $chk.FontWeight = [System.Windows.FontWeights]::SemiBold
         $chk.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
@@ -37958,7 +38302,7 @@ $ThemeResources
         [void]$stack.Children.Add($head)
 
         $desc = New-Object System.Windows.Controls.TextBlock
-        $desc.Text = $prof.Description
+        $desc.Text = (Get-ZeroHookUiText $prof.Description)
         $desc.FontSize = 12
         $desc.Foreground = (Get-CachedBrush "#D4D4D8")
         $desc.TextWrapping = [System.Windows.TextWrapping]::Wrap
