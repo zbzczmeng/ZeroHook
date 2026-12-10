@@ -69,7 +69,7 @@ namespace ZeroHook
                 if (string.IsNullOrEmpty(scriptText))
                 {
                     LauncherSplash.Close();
-                    ReportFatal("ZeroHook could not load its script resource.", headless);
+                    ReportFatal(UseSimplifiedChinese() ? "ZeroHook \u65e0\u6cd5\u52a0\u8f7d\u811a\u672c\u8d44\u6e90\u3002" : "ZeroHook could not load its script resource.", headless);
                     return 1;
                 }
 
@@ -106,7 +106,7 @@ namespace ZeroHook
             {
                 LauncherSplash.Close();
                 WriteHostErrorLog(ex.ToString());
-                ReportFatal("ZeroHook failed to start: " + ex.Message, headless);
+                ReportFatal((UseSimplifiedChinese() ? "ZeroHook \u542f\u52a8\u5931\u8d25\uff1a" : "ZeroHook failed to start: ") + ex.Message, headless);
                 return 1;
             }
             finally
@@ -264,6 +264,18 @@ namespace ZeroHook
             catch
             {
             }
+        }
+
+        // The launcher runs before PowerShell loads the user's language preference.
+        // Use the Windows UI language here; the main window follows its saved setting.
+        internal static bool UseSimplifiedChinese()
+        {
+            string name = CultureInfo.CurrentUICulture.Name;
+            return name.Equals("zh", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("zh-CN", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("zh-SG", StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("zh-Hans", StringComparison.OrdinalIgnoreCase) ||
+                   name.StartsWith("zh-Hans-", StringComparison.OrdinalIgnoreCase);
         }
 
         private static void ReportFatal(string message, bool headless)
@@ -488,7 +500,7 @@ namespace ZeroHook
                 textCol.Children.Add(titleRow);
                 textCol.Children.Add(new TextBlock
                 {
-                    Text = "Starting...",
+                    Text = Program.UseSimplifiedChinese() ? "\u6b63\u5728\u542f\u52a8..." : "Starting...",
                     FontFamily = uiFont,
                     FontSize = 12,
                     Foreground = textMuted,
