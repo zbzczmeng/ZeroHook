@@ -2,11 +2,12 @@
 # Localization checks only. Never launch ZeroHook or execute its system optimization code.
 [CmdletBinding()]
 param(
-    [string]$Source = (Join-Path (Split-Path $PSScriptRoot -Parent) 'ZeroHook.ps1'),
+    [string]$Source,
     [string]$ReportPath,
     [switch]$FailOnMissingStatic
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Source) { $Source = Join-Path (Split-Path $PSScriptRoot -Parent) 'ZeroHook.ps1' }
 $sourcePath = (Resolve-Path -LiteralPath $Source).Path
 $text = [IO.File]::ReadAllText($sourcePath)
 $tokens = $null
@@ -22,7 +23,7 @@ if ($errors.Count) {
 # The catalog is a literal JSON here-string. No application execution is needed to inspect it.
 $match = [regex]::Match($text, '(?m)^\s*\$catalogJson = @''\r?\n([\s\S]*?)\r?\n''@')
 if (-not $match.Success) { throw 'Embedded catalog not found.' }
-$entries = @($match.Groups[1].Value | ConvertFrom-Json -ErrorAction Stop)
+$entries = $match.Groups[1].Value | ConvertFrom-Json -ErrorAction Stop
 $catalog = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
 foreach ($entry in $entries) {
     $en = [string]$entry.en
@@ -57,6 +58,13 @@ foreach ($m in $staticMatches) {
     if ($value -notmatch '[A-Za-z]' -or $value.StartsWith('{') -or $value.Contains('$')) { continue }
     if (-not $seen.Add($value)) { continue }
     if (-not $catalog.ContainsKey($value) -and -not $allow.Contains($value)) { $missing.Add($value) }
+}
+
+# The keep dialog creates these labels and descriptions after loading the XAML.
+$keepGroups = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-KeepChoiceGroups' }, $true)
+foreach ($m in [regex]::Matches($keepGroups.Extent.Text, '(?:Label|Text)\s*=\s*"([^"]+)"')) {
+    $key = $m.Groups[1].Value
+    if ($key -cne 'Overwolf' -and -not $catalog.ContainsKey($key)) { throw "Missing keep dialog translation: $key" }
 }
 
 # Extract and run only the five known UI-localization functions in this test script's scope.

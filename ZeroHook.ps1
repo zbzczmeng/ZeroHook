@@ -7800,6 +7800,98 @@ function Get-ZeroHookUiText {
     "zh": "\u6709\u54ea\u4e9b\u9879\u76ee\u9700\u8981\u4fdd\u7559\uff1f"
   },
   {
+    "en": "Steam overlay",
+    "zh": "Steam \u8986\u76d6\u5c42"
+  },
+  {
+    "en": "Shift+Tab in games, screenshots and chat. Keep it too if you play Steam games with a PlayStation, Switch or other non-Xbox controller: Steam Input needs the overlay in games that only support Xbox controllers.",
+    "zh": "\u5728\u6e38\u620f\u4e2d\u6309 Shift+Tab \u6253\u5f00\u8986\u76d6\u5c42\uff0c\u53ef\u622a\u56fe\u548c\u804a\u5929\u3002\u7528 PlayStation\u3001Switch \u7b49\u975e Xbox \u624b\u67c4\u73a9 Steam \u6e38\u620f\u65f6\uff0c\u5efa\u8bae\u4fdd\u7559\u6b64\u9879\u3002\u5728\u4ec5\u652f\u6301 Xbox \u624b\u67c4\u7684\u6e38\u620f\u4e2d\uff0cSteam Input \u9700\u8981\u501f\u52a9\u8986\u76d6\u5c42\u624d\u80fd\u5de5\u4f5c\u3002"
+  },
+  {
+    "en": "Discord overlay",
+    "zh": "Discord \u8986\u76d6\u5c42"
+  },
+  {
+    "en": "Discord's voice chat and notifications in games.",
+    "zh": "\u5728\u6e38\u620f\u4e2d\u4f7f\u7528 Discord \u8bed\u97f3\u804a\u5929\u5e76\u63a5\u6536\u901a\u77e5\u3002"
+  },
+  {
+    "en": "NVIDIA app and overlay",
+    "zh": "NVIDIA App \u4e0e\u8986\u76d6\u5c42"
+  },
+  {
+    "en": "The NVIDIA app's overlay (Alt+Z): Instant Replay, recording, screenshots and its performance overlay, and with Updaters ticked the app's update checks. The app itself only opens while NVIDIA telemetry is unticked.",
+    "zh": "\u6309 Alt+Z \u6253\u5f00 NVIDIA \u8986\u76d6\u5c42\uff0c\u53ef\u4f7f\u7528\u5373\u65f6\u56de\u653e\u3001\u5f55\u5236\u3001\u622a\u56fe\u548c\u6027\u80fd\u76d1\u63a7\u529f\u80fd\u3002\u82e5\u52fe\u9009\u4e86\u201c\u540e\u53f0\u66f4\u65b0\u7a0b\u5e8f\u201d\uff0c\u8fd8\u4f1a\u4fdd\u7559\u5e94\u7528\u7684\u66f4\u65b0\u68c0\u67e5\u3002\u53ea\u6709\u53d6\u6d88\u52fe\u9009\u201cNVIDIA \u9065\u6d4b\u201d\u624d\u80fd\u6253\u5f00 NVIDIA App\u3002"
+  },
+  {
+    "en": "AMD Software's in-game overlay: recording, Instant Replay and its metrics.",
+    "zh": "AMD Software \u7684\u6e38\u620f\u5185\u8986\u76d6\u5c42\u63d0\u4f9b\u5f55\u5236\u3001\u5373\u65f6\u56de\u653e\u548c\u6027\u80fd\u6307\u6807\u663e\u793a\u529f\u80fd\u3002"
+  },
+  {
+    "en": "RTSS app and overlay",
+    "zh": "RTSS \u5e94\u7528\u4e0e\u8986\u76d6\u5c42"
+  },
+  {
+    "en": "RivaTuner Statistics Server (RTSS): the on-screen FPS counter and frame limiter that MSI Afterburner uses, and RTSS starting with Windows.",
+    "zh": "\u4fdd\u7559 MSI Afterburner \u901a\u8fc7 RivaTuner Statistics Server\uff08RTSS\uff09\u63d0\u4f9b\u7684\u5e27\u7387\u663e\u793a\u548c\u5e27\u7387\u9650\u5236\u529f\u80fd\uff0c\u5e76\u5141\u8bb8 RTSS \u968f Windows \u542f\u52a8\u3002"
+  },
+  {
+    "en": "OBS, Streamlabs and Medal game capture, and Xbox Game Bar's recording (Game DVR).",
+    "zh": "\u4fdd\u7559 OBS\u3001Streamlabs \u548c Medal \u7684\u6e38\u620f\u6355\u83b7\u529f\u80fd\uff0c\u4ee5\u53ca Xbox Game Bar \u7684\u5f55\u5236\u529f\u80fd\uff08Game DVR\uff09\u3002"
+  },
+  {
+    "en": "Overwolf and the in-game apps that run on it.",
+    "zh": "\u4fdd\u7559 Overwolf \u53ca\u901a\u8fc7\u5b83\u8fd0\u884c\u7684\u6e38\u620f\u5185\u5e94\u7528\u3002"
+  },
+  {
+    "en": "Lighting, mouse and keyboard software (macros, DPI). Only need the lighting? Leave this unticked and turn on RGB protector instead.",
+    "zh": "\u4fdd\u7559\u706f\u5149\u63a7\u5236\u548c\u952e\u9f20\u8f6f\u4ef6\uff08\u5b8f\u3001DPI\uff09\u3002\u5982\u679c\u53ea\u9700\u8981\u706f\u5149\u6548\u679c\uff0c\u8bf7\u4e0d\u8981\u52fe\u9009\u6b64\u9879\uff0c\u6539\u4e3a\u5f00\u542f\u201cRGB \u706f\u5149\u4fdd\u62a4\u201d\u3002"
+  },
+  {
+    "en": "Controller software",
+    "zh": "\u63a7\u5236\u5668\u8f6f\u4ef6"
+  },
+  {
+    "en": "DualSense and other controller tools: adaptive triggers, haptics, remapping. For Steam Input (PlayStation, Switch and other non-Xbox controllers in Steam games), tick Steam overlay above too.",
+    "zh": "\u4fdd\u7559 DualSense \u7b49\u63a7\u5236\u5668\u5de5\u5177\u7684\u81ea\u9002\u5e94\u6273\u673a\u3001\u89e6\u89c9\u53cd\u9988\u548c\u6309\u952e\u6620\u5c04\u529f\u80fd\u3002\u7528 PlayStation\u3001Switch \u7b49\u975e Xbox \u624b\u67c4\u73a9 Steam \u6e38\u620f\u65f6\uff0c\u5982\u9700\u4f7f\u7528 Steam Input\uff0c\u8bf7\u540c\u65f6\u52fe\u9009\u4e0a\u65b9\u7684\u201cSteam \u8986\u76d6\u5c42\u201d\u3002"
+  },
+  {
+    "en": "Cloud storage",
+    "zh": "\u4e91\u5b58\u50a8"
+  },
+  {
+    "en": "OneDrive, Dropbox and Google Drive starting with Windows, so your files sync right after sign-in.",
+    "zh": "\u5141\u8bb8 OneDrive\u3001Dropbox \u548c Google Drive \u968f Windows \u542f\u52a8\uff0c\u4ee5\u4fbf\u767b\u5f55\u540e\u7acb\u5373\u540c\u6b65\u6587\u4ef6\u3002"
+  },
+  {
+    "en": "{0} item",
+    "zh": "{0} \u9879"
+  },
+  {
+    "en": "{0} items",
+    "zh": "{0} \u9879"
+  },
+  {
+    "en": "not on this PC",
+    "zh": "\u672c\u673a\u672a\u68c0\u6d4b\u5230"
+  },
+  {
+    "en": "Other FPS counters",
+    "zh": "\u5176\u4ed6\u5e27\u7387\u8ba1\u6570\u5668"
+  },
+  {
+    "en": "OBS and Streamlabs",
+    "zh": "OBS \u548c Streamlabs"
+  },
+  {
+    "en": "OpenRGB and SignalRGB",
+    "zh": "OpenRGB \u548c SignalRGB"
+  },
+  {
+    "en": "ATK and VGN",
+    "zh": "ATK \u548c VGN"
+  },
+  {
     "en": "Restart your PC - ZeroHook",
     "zh": "\u91cd\u542f\u7535\u8111 - ZeroHook"
   },
@@ -44642,14 +44734,16 @@ $ThemeResources
         $head = New-Object System.Windows.Controls.TextBlock
         $head.FontSize = 14; $head.FontWeight = [System.Windows.FontWeights]::SemiBold
         $head.Foreground = (Get-CachedBrush "#FFFFFF")
-        $head.Inlines.Add([System.Windows.Documents.Run]::new($g.Label))
-        $countText = if ($g.Items.Count) { "   $($g.Items.Count) item$(if ($g.Items.Count -ne 1) { 's' })" } else { "   not on this PC" }
-        $count = [System.Windows.Documents.Run]::new($countText)
+        $head.Inlines.Add([System.Windows.Documents.Run]::new((Get-ZeroHookUiText $g.Label)))
+        $countText = if ($g.Items.Count -eq 0) { Get-ZeroHookUiText 'not on this PC' }
+                     elseif ($g.Items.Count -eq 1) { (Get-ZeroHookUiText '{0} item') -f 1 }
+                     else { (Get-ZeroHookUiText '{0} items') -f $g.Items.Count }
+        $count = [System.Windows.Documents.Run]::new("   $countText")
         $count.FontSize = 12; $count.FontWeight = [System.Windows.FontWeights]::Normal
         $count.Foreground = (Get-CachedBrush "#71717A")
         $head.Inlines.Add($count)
         $desc = New-Object System.Windows.Controls.TextBlock
-        $desc.Text = $g.Text; $desc.FontSize = 12; $desc.LineHeight = 17
+        $desc.Text = (Get-ZeroHookUiText $g.Text); $desc.FontSize = 12; $desc.LineHeight = 17
         $desc.TextWrapping = [System.Windows.TextWrapping]::Wrap
         $desc.Foreground = (Get-CachedBrush "#A1A1AA"); $desc.Margin = [System.Windows.Thickness]::new(0, 2, 0, 0)
         [void]$body.Children.Add($head); [void]$body.Children.Add($desc)
@@ -44677,8 +44771,8 @@ $ThemeResources
                 $appText = New-Object System.Windows.Controls.TextBlock
                 $appText.FontSize = 12
                 $appText.Foreground = (Get-CachedBrush "#E4E4E7")
-                $appText.Inlines.Add([System.Windows.Documents.Run]::new($a.Label))
-                $appCount = [System.Windows.Documents.Run]::new($(if (@($a.Items).Count) { "  $(@($a.Items).Count)" } else { "  not on this PC" }))
+                $appText.Inlines.Add([System.Windows.Documents.Run]::new((Get-ZeroHookUiText $a.Label)))
+                $appCount = [System.Windows.Documents.Run]::new($(if (@($a.Items).Count) { "  $(@($a.Items).Count)" } else { "  $(Get-ZeroHookUiText 'not on this PC')" }))
                 $appCount.Foreground = (Get-CachedBrush "#71717A")
                 $appText.Inlines.Add($appCount)
                 $appChk.Content = $appText
