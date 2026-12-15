@@ -68,13 +68,45 @@ jobs:
 
       - name: Collect release files
         shell: powershell
+        env:
+          SIGNPATH_ENABLED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
         run: |
           New-Item -ItemType Directory -Path release -Force | Out-Null
-          $exe = if (Test-Path -LiteralPath 'signed\ZeroHook.exe') { 'signed\ZeroHook.exe' } else { 'out\ZeroHook.exe' }
+          if ($env:SIGNPATH_ENABLED -ieq 'true') {
+            $signedExe = $null
+            if (Test-Path -LiteralPath 'signed\ZeroHook.exe') {
+              $signedExe = 'signed\ZeroHook.exe'
+            } elseif (Test-Path -LiteralPath 'signed') {
+              $found = Get-ChildItem -LiteralPath 'signed' -Filter 'ZeroHook.exe' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($found) {
+                $signedExe = $found.FullName
+              } else {
+                $zips = @(Get-ChildItem -LiteralPath 'signed' -Filter '*.zip' -File -Recurse -ErrorAction SilentlyContinue)
+                if ($zips.Count -gt 0) {
+                  $unzipDir = 'signed\_extracted'
+                  New-Item -ItemType Directory -Path $unzipDir -Force | Out-Null
+                  foreach ($z in $zips) {
+                    Expand-Archive -LiteralPath $z.FullName -DestinationPath $unzipDir -Force
+                  }
+                  $found = Get-ChildItem -LiteralPath $unzipDir -Filter 'ZeroHook.exe' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+                  if ($found) { $signedExe = $found.FullName }
+                }
+              }
+            }
+            if (-not $signedExe -or -not (Test-Path -LiteralPath $signedExe)) {
+              throw 'SignPath signing is enabled, but no signed ZeroHook.exe was found under signed\.'
+            }
+            $exe = $signedExe
+          } else {
+            $exe = 'out\ZeroHook.exe'
+          }
           Copy-Item -LiteralPath $exe -Destination 'release\ZeroHook.exe'
           Copy-Item -LiteralPath 'ZeroHook.ps1' -Destination 'release\ZeroHook.ps1'
           $sig = Get-AuthenticodeSignature -LiteralPath 'release\ZeroHook.exe'
           Write-Host "Signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
+          if ($env:SIGNPATH_ENABLED -ieq 'true' -and $sig.Status -ne 'Valid') {
+            throw "SignPath signing is enabled, but release\ZeroHook.exe signature status is '$($sig.Status)' (expected 'Valid')."
+          }
           $hashes = Get-FileHash -LiteralPath 'release\ZeroHook.exe', 'release\ZeroHook.ps1' -Algorithm SHA256
           $hashes | Format-Table -AutoSize | Out-String | Write-Host
           $sumLines = $hashes | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)" }

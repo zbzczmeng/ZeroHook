@@ -22,6 +22,19 @@ $iconFile     = Join-Path $PSScriptRoot "assets\ZeroHook.ico"
 $fxDir    = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319"
 $legacyCsc = Join-Path $fxDir "csc.exe"
 $wpfDir   = Join-Path $fxDir "WPF"
+$smaDll   = $null
+if ($PSVersionTable.PSEdition -ne "Core") {
+    $smaDll = [System.Management.Automation.PowerShell].Assembly.Location
+} else {
+    $gacSma = Join-Path $env:WINDIR "Microsoft.Net\assembly\GAC_MSIL\System.Management.Automation\v4.0_3.0.0.0__31bf3856ad364e35\System.Management.Automation.dll"
+    if (Test-Path -LiteralPath $gacSma -PathType Leaf) {
+        $smaDll = $gacSma
+    } else {
+        $gacHit = Get-ChildItem -Path (Join-Path $env:WINDIR "Microsoft.Net\assembly\GAC_MSIL\System.Management.Automation\v4.0_*") -Filter "System.Management.Automation.dll" -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($gacHit) { $smaDll = $gacHit.FullName }
+    }
+}
 $refs = @(
     (Join-Path $fxDir "mscorlib.dll"),
     (Join-Path $fxDir "System.dll"),
@@ -30,7 +43,7 @@ $refs = @(
     (Join-Path $wpfDir "PresentationFramework.dll"),
     (Join-Path $wpfDir "PresentationCore.dll"),
     (Join-Path $wpfDir "WindowsBase.dll"),
-    ([System.Management.Automation.PowerShell].Assembly.Location)
+    $smaDll
 )
 
 foreach ($f in (@($scriptFile, $launcherCs, $nativeCs, $manifestFile, $iconFile) + $refs)) {
@@ -45,11 +58,20 @@ $compilerExe  = $null
 $roslynDll    = $null
 $compilerTag  = ""
 
+$dotnetRoots = @()
 $dotnetCmd = Get-Command dotnet -ErrorAction SilentlyContinue
 if ($dotnetCmd -and $dotnetCmd.Source -and (Test-Path -LiteralPath $dotnetCmd.Source -PathType Leaf)) {
-    $sdkRoots = @((Split-Path -Parent $dotnetCmd.Source), (Join-Path $env:ProgramFiles "dotnet")) | Select-Object -Unique
+    $dotnetRoots += Split-Path -Parent $dotnetCmd.Source
+}
+if ($env:ProgramFiles) {
+    $dotnetRoots += Join-Path $env:ProgramFiles "dotnet"
+}
+$dotnetRoots = @($dotnetRoots | Where-Object { $_ } | Select-Object -Unique)
+if ($dotnetRoots.Count -gt 0) {
     $sdkDlls = @()
-    foreach ($root in $sdkRoots) {
+    foreach ($root in $dotnetRoots) {
+        $rootDotnet = Join-Path $root "dotnet.exe"
+        if (-not (Test-Path -LiteralPath $rootDotnet -PathType Leaf)) { continue }
         $sdkDir = Join-Path $root "sdk"
         if (Test-Path -LiteralPath $sdkDir -PathType Container) {
             $sdkDlls += Get-ChildItem -LiteralPath $sdkDir -Directory -ErrorAction SilentlyContinue | ForEach-Object {
@@ -57,7 +79,7 @@ if ($dotnetCmd -and $dotnetCmd.Source -and (Test-Path -LiteralPath $dotnetCmd.So
                 if (Test-Path -LiteralPath $cand -PathType Leaf) {
                     $ver = [version]"0.0.0"
                     if ($_.Name -match '^(\d+\.\d+\.\d+)') { $ver = [version]$Matches[1] }
-                    [PSCustomObject]@{ Path = $cand; Ver = $ver; Label = $_.Name }
+                    [PSCustomObject]@{ Path = $cand; DotnetExe = $rootDotnet; Ver = $ver; Label = $_.Name }
                 }
             }
         }
@@ -65,7 +87,7 @@ if ($dotnetCmd -and $dotnetCmd.Source -and (Test-Path -LiteralPath $dotnetCmd.So
     $best = $sdkDlls | Sort-Object Ver -Descending | Select-Object -First 1
     if ($best) {
         $compilerMode = "roslyn-dotnet"
-        $compilerExe  = $dotnetCmd.Source
+        $compilerExe  = $best.DotnetExe
         $roslynDll    = $best.Path
         $compilerTag  = "Roslyn (.NET SDK $($best.Label))"
     }
@@ -111,6 +133,12 @@ $version = $Matches[1]
 $preRelease = if ($content -match '\$AppPreRelease\s*=\s*"([^"]*)"') { $Matches[1] } else { "" }
 $displayVersion = if ($preRelease) { "$version $preRelease" } else { $version }
 $asmVer = "$version.0"
+
+if (-not [System.IO.Path]::IsPathRooted($OutputFile)) {
+    $OutputFile = [System.IO.Path]::GetFullPath((Join-Path $PWD.ProviderPath $OutputFile))
+} else {
+    $OutputFile = [System.IO.Path]::GetFullPath($OutputFile)
+}
 
 # ZeroHook runs as administrator, so from a normal window its path can't be read; check that the
 # exe can actually be replaced instead (a running copy, or an antivirus scan, keeps it locked)
@@ -161,6 +189,9 @@ using System.Runtime.Versioning;
     [System.IO.File]::WriteAllText($asmInfoPath, $asmInfo, $utf8NoBom)
 
     # Embed ZeroHook.ps1 and ZeroHook.ico inside a standard .NET .resources table (read via ResourceManager)
+    if (-not ("System.Resources.ResourceWriter" -as [type])) {
+        Add-Type -AssemblyName System.Resources.Writer -ErrorAction Stop
+    }
     $resPath = Join-Path $tempDir "ZeroHook.Properties.Resources.resources"
     $rw = New-Object System.Resources.ResourceWriter($resPath)
     try {
@@ -184,13 +215,15 @@ using System.Runtime.Versioning;
         "/optimize+",
         "/filealign:512",
         "/debug-",
+        "/highentropyva+",
+        "/subsystemversion:6.00",
         "/out:$OutputFile",
         "/win32icon:$iconFile",
         "/win32manifest:$manifestFile",
         "/resource:$resPath,ZeroHook.Properties.Resources.resources"
     )
     if ($compilerMode -ne "legacy-csc") {
-        $cscArgs += @("/langversion:7.3", "/deterministic+", "/highentropyva+", "/subsystemversion:6.00")
+        $cscArgs += @("/langversion:7.3", "/deterministic+")
     }
     foreach ($r in $refs) { $cscArgs += "/reference:$r" }
     $cscArgs += @($launcherCs, $nativeCs, $asmInfoPath)
@@ -204,12 +237,21 @@ using System.Runtime.Versioning;
     $psi.RedirectStandardError = $true
     $psi.CreateNoWindow = $true
     $proc = [System.Diagnostics.Process]::Start($psi)
-    $stdOut = $proc.StandardOutput.ReadToEnd()
-    $stdErr = $proc.StandardError.ReadToEnd()
-    $proc.WaitForExit()
+    $exitCode = 0
+    $stdOut = ""
+    $stdErr = ""
+    try {
+        $stdErrTask = $proc.StandardError.ReadToEndAsync()
+        $stdOut = $proc.StandardOutput.ReadToEnd()
+        $proc.WaitForExit()
+        $stdErr = $stdErrTask.GetAwaiter().GetResult()
+        $exitCode = $proc.ExitCode
+    } finally {
+        $proc.Dispose()
+    }
 
-    if ($proc.ExitCode -ne 0) {
-        throw "Compiler ($compilerTag) failed (exit $($proc.ExitCode)):`n$stdOut`n$stdErr"
+    if ($exitCode -ne 0) {
+        throw "Compiler ($compilerTag) failed (exit $exitCode):`n$stdOut`n$stdErr"
     }
 } finally {
     Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue

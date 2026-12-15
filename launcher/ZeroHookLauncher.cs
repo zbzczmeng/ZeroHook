@@ -18,6 +18,7 @@ using System.Management.Automation.Host;
 using System.Management.Automation.Runspaces;
 using System.Reflection;
 using System.Resources;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Text;
@@ -54,21 +55,44 @@ namespace ZeroHook
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern bool SetDllDirectory(string lpPathName);
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void StartSplashSafe()
+        {
+            LauncherSplash.Start(GetDisplayVersion());
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CloseSplashSafe()
+        {
+            LauncherSplash.Close();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ShowFatalMessageBox(string message)
+        {
+            System.Windows.MessageBox.Show(
+                message,
+                "ZeroHook",
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Error);
+        }
+
         [STAThread]
         private static int Main(string[] args)
         {
             HardenProcessEnvironment();
-            bool headless = IsHeadlessArgs(args);
+            Dictionary<string, object> parsedArgs = ParseArguments(args);
+            bool headless = IsHeadlessArgs(parsedArgs);
             if (!headless)
             {
-                LauncherSplash.Start(GetDisplayVersion());
+                StartSplashSafe();
             }
             try
             {
                 string scriptText = Properties.Resources.MainScript;
                 if (string.IsNullOrEmpty(scriptText))
                 {
-                    LauncherSplash.Close();
+                    if (!headless) CloseSplashSafe();
                     ReportFatal(UseSimplifiedChinese() ? "ZeroHook \u65e0\u6cd5\u52a0\u8f7d\u811a\u672c\u8d44\u6e90\u3002" : "ZeroHook could not load its script resource.", headless);
                     return 1;
                 }
@@ -85,7 +109,7 @@ namespace ZeroHook
                     {
                         ps.Runspace = runspace;
                         ps.AddScript(scriptText, false);
-                        BindArguments(ps, args);
+                        BindArguments(ps, parsedArgs);
                         ps.Invoke();
 
                         if (ps.HadErrors && !host.ExitRequested && ps.Streams.Error.Count > 0)
@@ -104,14 +128,14 @@ namespace ZeroHook
             }
             catch (Exception ex)
             {
-                LauncherSplash.Close();
+                if (!headless) CloseSplashSafe();
                 WriteHostErrorLog(ex.ToString());
                 ReportFatal((UseSimplifiedChinese() ? "ZeroHook \u542f\u52a8\u5931\u8d25\uff1a" : "ZeroHook failed to start: ") + ex.Message, headless);
                 return 1;
             }
             finally
             {
-                LauncherSplash.Close();
+                if (!headless) CloseSplashSafe();
             }
         }
 
@@ -138,28 +162,10 @@ namespace ZeroHook
             return string.Empty;
         }
 
-        private static bool IsHeadlessArgs(string[] args)
+        private static Dictionary<string, object> ParseArguments(string[] args)
         {
-            if (args == null) return false;
-            foreach (string raw in args)
-            {
-                if (string.IsNullOrEmpty(raw)) continue;
-                string token = raw.TrimStart('-', '/');
-                int colon = token.IndexOf(':');
-                if (colon > 0) token = token.Substring(0, colon);
-                if (token.Equals("AutoBlock", StringComparison.OrdinalIgnoreCase) ||
-                    token.Equals("RgbTest", StringComparison.OrdinalIgnoreCase) ||
-                    token.Equals("ReapplyLaunchers", StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private static void BindArguments(PowerShell ps, string[] args)
-        {
-            if (args == null || args.Length == 0) return;
+            var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            if (args == null || args.Length == 0) return result;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -188,17 +194,53 @@ namespace ZeroHook
                             sw = false;
                         }
                     }
-                    ps.AddParameter(name, sw);
+                    result[name] = sw;
                 }
                 else if (ValueParams.Contains(name))
                 {
                     string val = inlineVal;
                     if (val == null && i + 1 < args.Length)
                     {
-                        val = args[++i];
+                        string next = args[i + 1];
+                        bool nextIsKnownParam = false;
+                        if (!string.IsNullOrEmpty(next) && (next[0] == '-' || next[0] == '/'))
+                        {
+                            string nb = next.Substring(1);
+                            int nc = nb.IndexOf(':');
+                            string nn = nc > 0 ? nb.Substring(0, nc) : nb;
+                            nextIsKnownParam = SwitchParams.Contains(nn) || ValueParams.Contains(nn);
+                        }
+                        if (!nextIsKnownParam)
+                        {
+                            val = args[++i];
+                        }
                     }
-                    ps.AddParameter(name, val ?? string.Empty);
+                    result[name] = val ?? string.Empty;
                 }
+            }
+            return result;
+        }
+
+        private static bool IsSwitchEnabled(Dictionary<string, object> parsedArgs, string name)
+        {
+            object val;
+            return parsedArgs != null && parsedArgs.TryGetValue(name, out val) && val is bool && (bool)val;
+        }
+
+        private static bool IsHeadlessArgs(Dictionary<string, object> parsedArgs)
+        {
+            return IsSwitchEnabled(parsedArgs, "AutoBlock") ||
+                   IsSwitchEnabled(parsedArgs, "RgbTest") ||
+                   IsSwitchEnabled(parsedArgs, "ReapplyLaunchers");
+        }
+
+        private static void BindArguments(PowerShell ps, Dictionary<string, object> parsedArgs)
+        {
+            if (parsedArgs == null || parsedArgs.Count == 0) return;
+
+            foreach (KeyValuePair<string, object> kv in parsedArgs)
+            {
+                ps.AddParameter(kv.Key, kv.Value);
             }
         }
 
@@ -257,7 +299,7 @@ namespace ZeroHook
                 if (IsReparsePoint(path)) return;
                 using (var sw = new StreamWriter(path, true, Encoding.UTF8))
                 {
-                    sw.WriteLine("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "]");
+                    sw.WriteLine("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "]");
                     sw.WriteLine(text);
                 }
             }
@@ -283,11 +325,7 @@ namespace ZeroHook
             if (headless) return;
             try
             {
-                System.Windows.MessageBox.Show(
-                    message,
-                    "ZeroHook",
-                    System.Windows.MessageBoxButton.OK,
-                    System.Windows.MessageBoxImage.Error);
+                ShowFatalMessageBox(message);
             }
             catch
             {
@@ -299,20 +337,13 @@ namespace ZeroHook
     {
         internal static class Resources
         {
-            private static ResourceManager _resourceManager;
+            private static readonly ResourceManager _resourceManager = new ResourceManager(
+                "ZeroHook.Properties.Resources",
+                typeof(Resources).Assembly);
 
             internal static ResourceManager ResourceManager
             {
-                get
-                {
-                    if (_resourceManager == null)
-                    {
-                        _resourceManager = new ResourceManager(
-                            "ZeroHook.Properties.Resources",
-                            typeof(Resources).Assembly);
-                    }
-                    return _resourceManager;
-                }
+                get { return _resourceManager; }
             }
 
             internal static string MainScript

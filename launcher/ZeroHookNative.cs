@@ -62,7 +62,7 @@ namespace ZeroHook {
             try {
                 using (SafeFileHandle h = CreateFileW(
                     path,
-                    GENERIC_READ,
+                    0,
                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                     IntPtr.Zero,
                     OPEN_EXISTING,
@@ -78,7 +78,9 @@ namespace ZeroHook {
                         if (len == 0) return path;
                     }
                     string resolved = sb.ToString();
-                    if (resolved.StartsWith(@"\\?\")) {
+                    if (resolved.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) {
+                        resolved = @"\\" + resolved.Substring(8);
+                    } else if (resolved.StartsWith(@"\\?\")) {
                         resolved = resolved.Substring(4);
                     }
                     return string.IsNullOrWhiteSpace(resolved) ? path : resolved;
@@ -137,7 +139,7 @@ namespace ZeroHook {
                     }
                     Guid regExt = new Guid("35378EAC-683F-11D2-A89A-00C04FBBCFA2");
                     Guid editor = new Guid("EA502722-A23D-11D1-A7D3-0000F87571E3");
-                    policy.Save(true, !deleteValue, ref regExt, ref editor);
+                    policy.Save(true, true, ref regExt, ref editor);
                 } catch (Exception ex) { failure = ex; }
                 finally {
                     try { if (policy != null) Marshal.FinalReleaseComObject(policy); } catch { }
@@ -165,6 +167,17 @@ namespace ZeroHook {
         }
     }
 
+    public static class DwmNative {
+        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+        public static int EnableDarkTitleBar(IntPtr hwnd) {
+            if (hwnd == IntPtr.Zero) return -1;
+            int on = 1;
+            int hr = DwmSetWindowAttribute(hwnd, 20, ref on, 4);
+            if (hr != 0) hr = DwmSetWindowAttribute(hwnd, 19, ref on, 4);
+            return hr;
+        }
+    }
+
     public static class PowerModeNative {
         public delegate void ModeCallback(int mode, IntPtr context);
         [DllImport("powrprof.dll")] private static extern int PowerRegisterForEffectivePowerModeNotifications(uint version, ModeCallback callback, IntPtr context, out IntPtr handle);
@@ -179,13 +192,17 @@ namespace ZeroHook {
         public static int Start() {
             if (handle != IntPtr.Zero) return 0;
             // 2 = EFFECTIVE_POWER_MODE_V2, the version that also reports Game Mode
-            return PowerRegisterForEffectivePowerModeNotifications(2, Keep, IntPtr.Zero, out handle);
+            IntPtr h = IntPtr.Zero;
+            int hr = PowerRegisterForEffectivePowerModeNotifications(2, Keep, IntPtr.Zero, out h);
+            if (hr == 0) handle = h;
+            return hr;
         }
         public static void Stop() {
             if (handle != IntPtr.Zero) {
                 PowerUnregisterFromEffectivePowerModeNotifications(handle);
                 handle = IntPtr.Zero;
             }
+            mode = -1;
         }
     }
 
@@ -655,6 +672,81 @@ namespace ZeroHook
     {
         public string PnpDeviceId;
         public uint SupportMask;
+        public uint MaxMessages;
+    }
+
+    public sealed class CpuCoreTopoInfo
+    {
+        public int CoreIndex;
+        public int PrimaryCpu;
+        public int[] LogicalIds;
+        public int[] SmtSiblings;
+        public byte EfficiencyClass;
+        public bool IsPCore;
+        public int CcdIndex;
+        public int L3CacheMB;
+        public int SchedulingClass;
+        public bool IsPreferredCore;
+    }
+
+    public sealed class CpuTopologyInfo
+    {
+        public bool Ok;
+        public int ActiveGroupCount;
+        public int PhysicalCoreCount;
+        public int LogicalCpuCount;
+        public int Group0LogicalCount;
+        public ulong Group0Mask;
+        public bool IsHybrid;
+        public bool IsMultiCcd;
+        public bool HasAsymmetricL3;
+        public int CcdCount;
+        public int PrimaryCcdIndex;
+        public bool HasSchedulingClass;
+        public int MaxSchedulingClass;
+        public CpuCoreTopoInfo[] Cores;
+    }
+
+    public sealed class UsbControllerPeripheralInfo
+    {
+        public string PciPnpId;
+        public bool HasMouse;
+        public bool HasWiredMouse;
+        public bool HasKeyboard;
+        public bool HasController;
+        public bool HasWiredController;
+        public bool HasAudio;
+        public bool HasCamera;
+        public bool HasDisk;
+        public bool HasNetwork;
+        public bool HasCapture;
+        public bool SharedWithHighBandwidth;
+        public string[] MouseNames;
+        public string[] ControllerNames;
+        public string[] DeviceLabels;
+        public string SummaryText;
+    }
+
+    // One wired or Bluetooth mouse / controller and the way it is plugged in (PC Health Check)
+    public sealed class UsbInputPathInfo
+    {
+        public string Tag;                      // "Mouse" or "Controller"
+        public string Name;
+        public bool IsBluetooth;
+        public bool IsKeyboard;                 // a keyboard's extra mouse interface (mouse keys, macros), not a real mouse
+        public int HubCount;                    // USB hubs between the device and its controller's root hub
+        public string PciPnpId;                 // the USB host controller it ends up on
+        public string ControllerName;
+        public string ControllerService;
+        public string ControllerCompatibleIds;  // ';'-joined
+    }
+
+    public sealed class CoreParkingAcInfo
+    {
+        public bool Ok;
+        public string SchemeGuid;
+        public int MinCoresAc;
+        public int MinCores1Ac;
     }
 
     public sealed class PciNvmeLinkInfo
@@ -904,14 +996,24 @@ namespace ZeroHook
                 for (int m = 0; m < 4096; m++)
                 {
                     if (!EnumDisplaySettings(dd.DeviceName, m, ref mode)) break;
-                    if (mode.dmPelsWidth == cur.dmPelsWidth && mode.dmPelsHeight == cur.dmPelsHeight && mode.dmDisplayFrequency > maxHz)
+                    if (mode.dmPelsWidth == cur.dmPelsWidth && mode.dmPelsHeight == cur.dmPelsHeight &&
+                        (mode.dmDisplayFlags & 2) == (cur.dmDisplayFlags & 2) &&
+                        (cur.dmBitsPerPel <= 0 || mode.dmBitsPerPel == cur.dmBitsPerPel) &&
+                        mode.dmDisplayFrequency > maxHz)
                         maxHz = mode.dmDisplayFrequency;
                 }
                 string monName = dd.DeviceString;
-                DISPLAY_DEVICE mon = new DISPLAY_DEVICE();
-                mon.cb = Marshal.SizeOf(mon);
-                if (EnumDisplayDevices(dd.DeviceName, 0, ref mon, 0) && !string.IsNullOrEmpty(mon.DeviceString))
-                    monName = mon.DeviceString;
+                string fallbackMon = null;
+                for (uint j = 0; j < 16; j++)
+                {
+                    DISPLAY_DEVICE mon = new DISPLAY_DEVICE();
+                    mon.cb = Marshal.SizeOf(mon);
+                    if (!EnumDisplayDevices(dd.DeviceName, j, ref mon, 0)) break;
+                    if (string.IsNullOrEmpty(mon.DeviceString)) continue;
+                    if (fallbackMon == null) fallbackMon = mon.DeviceString;
+                    if ((mon.StateFlags & 0x1) != 0) { monName = mon.DeviceString; fallbackMon = null; break; }
+                }
+                if (fallbackMon != null) monName = fallbackMon;
                 DisplayModeInfo info = new DisplayModeInfo();
                 info.DeviceName = dd.DeviceName;
                 info.MonitorName = monName;
@@ -921,20 +1023,23 @@ namespace ZeroHook
                 info.Height = cur.dmPelsHeight;
                 info.CurrentHz = cur.dmDisplayFrequency;
                 info.MaxHzAtRes = maxHz;
+                bool rot90 = ((cur.dmFields & 0x80) != 0) && (cur.dmDisplayOrientation == 1 || cur.dmDisplayOrientation == 3);
                 List<int[]> prefEntries;
                 if (prefMap.TryGetValue(dd.DeviceName, out prefEntries) && prefEntries.Count > 0)
                 {
                     int[] best = null;
                     foreach (int[] e in prefEntries)
                     {
-                        if (e[0] == cur.dmPelsWidth && e[1] == cur.dmPelsHeight)
+                        int ew = rot90 ? e[1] : e[0];
+                        int eh = rot90 ? e[0] : e[1];
+                        if (ew == cur.dmPelsWidth && eh == cur.dmPelsHeight)
                         {
                             if (best == null || e[2] > best[2]) best = e;
                         }
                     }
                     if (best == null) best = prefEntries[0];
-                    info.PreferredWidth = best[0];
-                    info.PreferredHeight = best[1];
+                    info.PreferredWidth = rot90 ? best[1] : best[0];
+                    info.PreferredHeight = rot90 ? best[0] : best[1];
                     info.PreferredHz = best[2];
                 }
                 list.Add(info);
@@ -1085,8 +1190,41 @@ namespace ZeroHook
         [DllImport("cfgmgr32.dll")]
         static extern int CM_Get_Child(out uint child, uint devInst, uint flags);
 
+        [DllImport("cfgmgr32.dll")]
+        static extern int CM_Get_Sibling(out uint sibling, uint devInst, uint flags);
+
+        [DllImport("cfgmgr32.dll")]
+        static extern int CM_Get_Parent(out uint parent, uint devInst, uint flags);
+
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+        static extern int CM_Get_Device_IDW(uint devInst, System.Text.StringBuilder buffer, int bufferLen, uint flags);
+
         [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
         static extern int CM_Get_DevNode_Registry_PropertyW(uint devInst, uint property, out uint regDataType, byte[] buffer, ref uint length, uint flags);
+
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+        static extern int CM_Get_DevNode_PropertyW(uint devInst, ref DEVPROPKEY propertyKey, out uint propertyType, byte[] propertyBuffer, ref uint propertyBufferSize, uint flags);
+
+        [DllImport("cfgmgr32.dll")]
+        static extern int CM_Get_DevNode_Status(out uint status, out uint problemNumber, uint devInst, uint flags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetLogicalProcessorInformationEx(int relationshipType, IntPtr buffer, ref uint returnedLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetSystemCpuSetInformation(IntPtr information, uint bufferLength, out uint returnedLength, IntPtr process, uint flags);
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr LocalFree(IntPtr hMem);
+
+        [DllImport("kernel32.dll")]
+        public static extern ulong GetTickCount64();
+
+        [DllImport("powrprof.dll")]
+        static extern uint PowerGetActiveScheme(IntPtr userRootPowerKey, out IntPtr activePolicyGuid);
+
+        [DllImport("powrprof.dll")]
+        static extern uint PowerReadACValueIndex(IntPtr rootPowerKey, ref Guid schemeGuid, ref Guid subGroupOfPowerSettingsGuid, ref Guid powerSettingGuid, out uint acValueIndex);
 
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern IntPtr SetupDiGetClassDevsW(ref Guid ClassGuid, string Enumerator, IntPtr hwndParent, uint Flags);
@@ -1132,10 +1270,16 @@ namespace ZeroHook
 
         static string GetDevStrProp(IntPtr h, ref SP_DEVINFO_DATA d, uint prop)
         {
-            uint dt, req;
+            uint dt = 0, req = 0;
             byte[] buf = new byte[1024];
             if (SetupDiGetDeviceRegistryPropertyW(h, ref d, prop, out dt, buf, (uint)buf.Length, out req) && req >= 2)
                 return System.Text.Encoding.Unicode.GetString(buf, 0, (int)req).TrimEnd('\0');
+            if (req > (uint)buf.Length && req <= 65536u)
+            {
+                buf = new byte[req];
+                if (SetupDiGetDeviceRegistryPropertyW(h, ref d, prop, out dt, buf, (uint)buf.Length, out req) && req >= 2)
+                    return System.Text.Encoding.Unicode.GetString(buf, 0, (int)req).TrimEnd('\0');
+            }
             return "";
         }
 
@@ -1154,7 +1298,7 @@ namespace ZeroHook
             if (raw == null || raw.Length < 32) return 0;
             uint fullCount = BitConverter.ToUInt32(raw, 0);
             int off = 4;
-            int stride = (IntPtr.Size == 8) ? 20 : 16; // CM_PARTIAL_RESOURCE_DESCRIPTOR (wdm.h pshpack4)
+            int stride = Environment.Is64BitOperatingSystem ? 20 : 16; // CM_PARTIAL_RESOURCE_DESCRIPTOR (wdm.h pshpack4)
             double maxMb = 0;
             for (uint f = 0; f < fullCount && off + 16 <= raw.Length; f++)
             {
@@ -1192,11 +1336,17 @@ namespace ZeroHook
             IntPtr hKey = IntPtr.Zero;
             try
             {
-                RegOpenKeyExW(HKEY_LOCAL_MACHINE, @"HARDWARE\RESOURCEMAP\PnP Manager\PnpManager", 0, 0x20019u, out hKey);
+                if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, @"HARDWARE\RESOURCEMAP\PnP Manager\PnpManager", 0, 0x20019u, out hKey) != 0)
+                    hKey = IntPtr.Zero;
                 SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
                 d.cbSize = (uint)Marshal.SizeOf(d);
                 for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
                 {
+                    uint dnStatus = 0, dnProblem = 0;
+                    if (CM_Get_DevNode_Status(out dnStatus, out dnProblem, d.DevInst, 0) == 0)
+                    {
+                        if ((dnStatus & 0x00000008u) == 0 || (dnStatus & 0x00000400u) != 0) continue;
+                    }
                     System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
                     uint req;
                     string pnp = SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) ? sb.ToString() : "";
@@ -1233,6 +1383,36 @@ namespace ZeroHook
             return list.ToArray();
         }
 
+        public static string[] GetPresentPciIds()
+        {
+            List<string> list = new List<string>();
+            IntPtr h = SetupDiGetClassDevsW(IntPtr.Zero, "PCI", IntPtr.Zero, 6); // DIGCF_PRESENT | DIGCF_ALLCLASSES
+            if (h == IntPtr.Zero || h == new IntPtr(-1)) return list.ToArray();
+            try
+            {
+                SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                d.cbSize = (uint)Marshal.SizeOf(d);
+                System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                {
+                    uint st = 0, prob = 0;
+                    if (CM_Get_DevNode_Status(out st, out prob, d.DevInst, 0) == 0)
+                    {
+                        if ((st & 0x00000008u) == 0 || (st & 0x00000400u) != 0) continue; // DN_STARTED && !DN_HAS_PROBLEM
+                    }
+                    sb.Clear();
+                    uint req;
+                    if (SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) && sb.Length > 0)
+                        list.Add(sb.ToString());
+                }
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(h);
+            }
+            return list.ToArray();
+        }
+
         public static PciIntSupportInfo[] GetPciInterruptSupport()
         {
             List<PciIntSupportInfo> list = new List<PciIntSupportInfo>();
@@ -1253,6 +1433,7 @@ namespace ZeroHook
                         PciIntSupportInfo item = new PciIntSupportInfo();
                         item.PnpDeviceId = sb.ToString();
                         item.SupportMask = mask;
+                        item.MaxMessages = GetPciDevUint32(h, ref d, 15); // DEVPKEY_PciDevice_InterruptMessageMaximum
                         list.Add(item);
                     }
                 }
@@ -1276,6 +1457,11 @@ namespace ZeroHook
                 d.cbSize = (uint)Marshal.SizeOf(d);
                 for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
                 {
+                    uint dnStatus = 0, dnProblem = 0;
+                    if (CM_Get_DevNode_Status(out dnStatus, out dnProblem, d.DevInst, 0) == 0)
+                    {
+                        if ((dnStatus & 0x00000008u) == 0 || (dnStatus & 0x00000400u) != 0) continue;
+                    }
                     string desc = GetDevStrProp(h, ref d, 0).Trim(); // SPDRP_DEVICEDESC
                     string svc = GetDevStrProp(h, ref d, 4).Trim();  // SPDRP_SERVICE
                     bool isNvme = (svc.IndexOf("nvme", StringComparison.OrdinalIgnoreCase) >= 0) ||
@@ -1324,7 +1510,727 @@ namespace ZeroHook
             return list.ToArray();
         }
 
-        // --- Live G-SYNC (NVIDIA nvapi64.dll) / FreeSync (AMD amdadlx64.dll) detection ---
+        // --- CPU Topology (physical cores, SMT siblings, Intel P/E EfficiencyClass, AMD L3/CCD groups) ---
+        public static CpuTopologyInfo GetCpuTopology()
+        {
+            CpuTopologyInfo topo = new CpuTopologyInfo();
+            topo.Ok = false;
+            topo.ActiveGroupCount = 1;
+            topo.Cores = new CpuCoreTopoInfo[0];
+            uint len = 0;
+            GetLogicalProcessorInformationEx(0xFFFF, IntPtr.Zero, ref len);
+            if (len == 0) return topo;
+            IntPtr buf = Marshal.AllocHGlobal((int)len);
+            try
+            {
+                if (!GetLogicalProcessorInformationEx(0xFFFF, buf, ref len)) return topo;
+                List<ulong> l3Masks = new List<ulong>();
+                List<int> l3SizesMb = new List<int>();
+                List<CpuCoreTopoInfo> coreList = new List<CpuCoreTopoInfo>();
+                int totalLogical = 0;
+                int grp0Count = 0;
+                ulong grp0Mask = 0;
+                int ptrSz = IntPtr.Size;
+                long off = buf.ToInt64();
+                long end = off + len;
+                while (off + 8 <= end)
+                {
+                    int rel = Marshal.ReadInt32(new IntPtr(off));
+                    int sz = Marshal.ReadInt32(new IntPtr(off + 4));
+                    if (sz <= 8 || off + sz > end) break;
+                    IntPtr p = new IntPtr(off + 8);
+                    if (rel == 0 && sz >= 8 + 24 + ptrSz + 2) // RelationProcessorCore
+                    {
+                        byte eff = Marshal.ReadByte(p, 1);
+                        ushort grp = (ushort)Marshal.ReadInt16(p, 24 + ptrSz);
+                        ulong mask = (ptrSz == 8) ? (ulong)Marshal.ReadInt64(p, 24) : (uint)Marshal.ReadInt32(p, 24);
+                        if (grp == 0 && mask != 0)
+                        {
+                            List<int> ids = new List<int>();
+                            for (int b = 0; b < 64; b++)
+                            {
+                                if ((mask & (1UL << b)) != 0) ids.Add(b);
+                            }
+                            if (ids.Count > 0)
+                            {
+                                CpuCoreTopoInfo ci = new CpuCoreTopoInfo();
+                                ci.PrimaryCpu = ids[0];
+                                ci.LogicalIds = ids.ToArray();
+                                List<int> smt = new List<int>();
+                                for (int k = 1; k < ids.Count; k++) smt.Add(ids[k]);
+                                ci.SmtSiblings = smt.ToArray();
+                                ci.EfficiencyClass = eff;
+                                ci.IsPCore = true;
+                                ci.CcdIndex = 0;
+                                ci.L3CacheMB = 0;
+                                coreList.Add(ci);
+                            }
+                        }
+                    }
+                    else if (rel == 2 && sz >= 8 + 32 + ptrSz + 2) // RelationCache
+                    {
+                        byte lvl = Marshal.ReadByte(p, 0);
+                        uint cBytes = (uint)Marshal.ReadInt32(p, 4);
+                        if (lvl == 3)
+                        {
+                            ushort gc = (ushort)Marshal.ReadInt16(p, 30);
+                            int gCount = (gc > 0) ? (int)gc : 1;
+                            int gaStride = ptrSz + 8;
+                            for (int gci = 0; gci < gCount; gci++)
+                            {
+                                int goff = 32 + gci * gaStride;
+                                if (8 + goff + ptrSz + 2 > sz) break;
+                                ulong mask = (ptrSz == 8) ? (ulong)Marshal.ReadInt64(p, goff) : (uint)Marshal.ReadInt32(p, goff);
+                                ushort grp = (ushort)Marshal.ReadInt16(p, goff + ptrSz);
+                                if (grp == 0 && mask != 0)
+                                {
+                                    bool dup = false;
+                                    for (int li = 0; li < l3Masks.Count; li++)
+                                    {
+                                        if (l3Masks[li] == mask) { dup = true; break; }
+                                    }
+                                    if (!dup)
+                                    {
+                                        l3Masks.Add(mask);
+                                        l3SizesMb.Add((int)(cBytes / (1024u * 1024u)));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else if (rel == 4 && sz >= 8 + 24 + 40 + ptrSz) // RelationGroup
+                    {
+                        ushort actGrp = (ushort)Marshal.ReadInt16(p, 2);
+                        topo.ActiveGroupCount = actGrp > 0 ? (int)actGrp : 1;
+                        int gStride = 40 + ptrSz;
+                        for (int gi = 0; gi < topo.ActiveGroupCount; gi++)
+                        {
+                            int goff = 24 + gi * gStride;
+                            if (8 + goff + gStride > sz) break;
+                            byte actCpus = Marshal.ReadByte(p, goff + 1);
+                            totalLogical += actCpus;
+                            if (gi == 0)
+                            {
+                                grp0Count = actCpus;
+                                grp0Mask = (ptrSz == 8) ? (ulong)Marshal.ReadInt64(p, goff + 40) : (uint)Marshal.ReadInt32(p, goff + 40);
+                            }
+                        }
+                    }
+                    off += sz;
+                }
+
+                coreList.Sort(delegate(CpuCoreTopoInfo a, CpuCoreTopoInfo b) { return a.PrimaryCpu.CompareTo(b.PrimaryCpu); });
+                byte minEff = 255, maxEff = 0;
+                for (int i = 0; i < coreList.Count; i++)
+                {
+                    if (coreList[i].EfficiencyClass < minEff) minEff = coreList[i].EfficiencyClass;
+                    if (coreList[i].EfficiencyClass > maxEff) maxEff = coreList[i].EfficiencyClass;
+                }
+                bool isHybrid = (coreList.Count > 0 && minEff != maxEff);
+                if (l3Masks.Count > 1)
+                {
+                    List<int> l3Order = new List<int>(l3Masks.Count);
+                    for (int li = 0; li < l3Masks.Count; li++) l3Order.Add(li);
+                    l3Order.Sort(delegate(int a, int b)
+                    {
+                        int ba = 64, bb = 64;
+                        for (int bit = 0; bit < 64; bit++) { if ((l3Masks[a] & (1UL << bit)) != 0) { ba = bit; break; } }
+                        for (int bit = 0; bit < 64; bit++) { if ((l3Masks[b] & (1UL << bit)) != 0) { bb = bit; break; } }
+                        return ba.CompareTo(bb);
+                    });
+                    List<ulong> sortedM = new List<ulong>(l3Masks.Count);
+                    List<int> sortedS = new List<int>(l3SizesMb.Count);
+                    for (int li = 0; li < l3Order.Count; li++)
+                    {
+                        sortedM.Add(l3Masks[l3Order[li]]);
+                        sortedS.Add(l3SizesMb[l3Order[li]]);
+                    }
+                    l3Masks = sortedM;
+                    l3SizesMb = sortedS;
+                }
+                int primaryCcd = 0;
+                int bestL3 = -1;
+                for (int li = 0; li < l3SizesMb.Count; li++)
+                {
+                    if (l3SizesMb[li] > bestL3) { bestL3 = l3SizesMb[li]; primaryCcd = li; }
+                }
+                int[] schedByLp = new int[64];
+                for (int si = 0; si < 64; si++) schedByLp[si] = -1;
+                try
+                {
+                    uint csLen = 0;
+                    GetSystemCpuSetInformation(IntPtr.Zero, 0, out csLen, IntPtr.Zero, 0);
+                    if (csLen >= 32)
+                    {
+                        IntPtr csBuf = Marshal.AllocHGlobal((int)csLen);
+                        try
+                        {
+                            if (GetSystemCpuSetInformation(csBuf, csLen, out csLen, IntPtr.Zero, 0))
+                            {
+                                long coff = csBuf.ToInt64();
+                                long cend = coff + csLen;
+                                while (coff + 32 <= cend)
+                                {
+                                    uint csz = (uint)Marshal.ReadInt32(new IntPtr(coff));
+                                    int ctype = Marshal.ReadInt32(new IntPtr(coff + 4));
+                                    if (csz < 32 || coff + csz > cend) break;
+                                    if (ctype == 0)
+                                    {
+                                        IntPtr cp = new IntPtr(coff + 8);
+                                        ushort cgrp = (ushort)Marshal.ReadInt16(cp, 4);
+                                        byte clp = Marshal.ReadByte(cp, 6);
+                                        byte csched = Marshal.ReadByte(cp, 12);
+                                        if (cgrp == 0 && clp < 64) schedByLp[clp] = (int)csched;
+                                    }
+                                    coff += csz;
+                                }
+                            }
+                        }
+                        finally { Marshal.FreeHGlobal(csBuf); }
+                    }
+                }
+                catch { }
+
+                int minPL3 = int.MaxValue, maxPL3 = -1, pBestCcd = -1;
+                for (int i = 0; i < coreList.Count; i++)
+                {
+                    CpuCoreTopoInfo c = coreList[i];
+                    c.CoreIndex = i;
+                    c.IsPCore = isHybrid ? (c.EfficiencyClass == maxEff) : true;
+                    ulong cm = 1UL << c.PrimaryCpu;
+                    for (int li = 0; li < l3Masks.Count; li++)
+                    {
+                        if ((l3Masks[li] & cm) != 0)
+                        {
+                            c.CcdIndex = li;
+                            c.L3CacheMB = l3SizesMb[li];
+                            break;
+                        }
+                    }
+                    if (c.IsPCore && c.L3CacheMB > 0)
+                    {
+                        if (c.L3CacheMB < minPL3) minPL3 = c.L3CacheMB;
+                        if (c.L3CacheMB > maxPL3) { maxPL3 = c.L3CacheMB; pBestCcd = c.CcdIndex; }
+                    }
+                    int sc = (c.PrimaryCpu >= 0 && c.PrimaryCpu < 64) ? schedByLp[c.PrimaryCpu] : -1;
+                    if (sc < 0 && c.LogicalIds != null)
+                    {
+                        for (int k = 0; k < c.LogicalIds.Length; k++)
+                        {
+                            int id = c.LogicalIds[k];
+                            if (id >= 0 && id < 64 && schedByLp[id] > sc) sc = schedByLp[id];
+                        }
+                    }
+                    c.SchedulingClass = sc;
+                    c.IsPreferredCore = false;
+                }
+                if (pBestCcd >= 0) primaryCcd = pBestCcd;
+                bool hasAsymL3 = (l3SizesMb.Count >= 2 && maxPL3 > 0 && minPL3 < maxPL3);
+                int minPriSched = int.MaxValue, maxPriSched = -1;
+                for (int i = 0; i < coreList.Count; i++)
+                {
+                    CpuCoreTopoInfo c = coreList[i];
+                    if (c.SchedulingClass >= 0 && c.IsPCore && (!hasAsymL3 || c.CcdIndex == primaryCcd))
+                    {
+                        if (c.SchedulingClass < minPriSched) minPriSched = c.SchedulingClass;
+                        if (c.SchedulingClass > maxPriSched) maxPriSched = c.SchedulingClass;
+                    }
+                }
+                bool hasSchedRank = (maxPriSched >= 0 && minPriSched < maxPriSched);
+                if (hasSchedRank)
+                {
+                    for (int i = 0; i < coreList.Count; i++)
+                    {
+                        CpuCoreTopoInfo c = coreList[i];
+                        if (c.IsPCore && (!hasAsymL3 || c.CcdIndex == primaryCcd) && c.SchedulingClass == maxPriSched)
+                            c.IsPreferredCore = true;
+                    }
+                }
+                if (grp0Count == 0)
+                {
+                    for (int i = 0; i < coreList.Count; i++)
+                    {
+                        grp0Count += coreList[i].LogicalIds.Length;
+                        for (int k = 0; k < coreList[i].LogicalIds.Length; k++)
+                            grp0Mask |= (1UL << coreList[i].LogicalIds[k]);
+                    }
+                }
+                if (totalLogical == 0) totalLogical = grp0Count;
+                topo.Ok = (coreList.Count > 0);
+                topo.PhysicalCoreCount = coreList.Count;
+                topo.LogicalCpuCount = totalLogical;
+                topo.Group0LogicalCount = grp0Count;
+                topo.Group0Mask = grp0Mask;
+                topo.IsHybrid = isHybrid;
+                topo.CcdCount = l3Masks.Count > 0 ? l3Masks.Count : 1;
+                topo.IsMultiCcd = (l3Masks.Count >= 2);
+                topo.HasAsymmetricL3 = hasAsymL3;
+                topo.PrimaryCcdIndex = primaryCcd;
+                topo.HasSchedulingClass = hasSchedRank;
+                topo.MaxSchedulingClass = hasSchedRank ? maxPriSched : 0;
+                topo.Cores = coreList.ToArray();
+            }
+            catch { }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+            return topo;
+        }
+
+        // --- Trace active/connected Mouse / Keyboard / USB Audio / Camera / USB Disk peripherals up to their PCI xHCI controller ---
+        static readonly Guid GUID_DEVPROP_BUSDESC_FMT = new Guid("540b947e-8b40-45bc-a8a2-6a0b894cbda2");
+        static readonly Guid GUID_DEVPROP_ISCONNECTED_FMT = new Guid("83da6326-97a6-4088-9453-a1923f573b29");
+
+        static bool IsDevNodeActiveConnected(IntPtr h, ref SP_DEVINFO_DATA d)
+        {
+            uint st = 0, prob = 0;
+            if (CM_Get_DevNode_Status(out st, out prob, d.DevInst, 0) != 0) return false;
+            if ((st & 0x00000008u) == 0 || (st & 0x00000400u) != 0) return false;
+            DEVPROPKEY k = new DEVPROPKEY();
+            k.fmtid = GUID_DEVPROP_ISCONNECTED_FMT;
+            k.pid = 15; // DEVPKEY_Device_IsConnected
+            uint pt = 0, req = 0;
+            byte[] buf = new byte[16];
+            if (SetupDiGetDevicePropertyW(h, ref d, ref k, out pt, buf, (uint)buf.Length, out req, 0) && req >= 1)
+            {
+                if (buf[0] == 0) return false;
+            }
+            return true;
+        }
+
+        static bool IsGenericUsbName(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return true;
+            string t = s.Trim();
+            if (t.IndexOf("Root Hub", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (t.StartsWith("Generic USB", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t.StartsWith("Generic SuperSpeed", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t.IndexOf("Rate Matching Hub", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (t.IndexOf("Hub", StringComparison.OrdinalIgnoreCase) >= 0 && (
+                t.IndexOf("USB", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                t.IndexOf("SuperSpeed", StringComparison.OrdinalIgnoreCase) >= 0)) return true;
+            if (t.Equals("USB Composite Device", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t.Equals("USB Input Device", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t.Equals("HID-compliant mouse", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t.Equals("HID Keyboard Device", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t.Equals("HID-compliant game controller", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t.Equals("USB Audio", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t.Equals("USB Mass Storage Device", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t.Equals("Bluetooth Peripheral Device", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static string GetDevNodeBusDesc(uint devInst)
+        {
+            DEVPROPKEY k = new DEVPROPKEY();
+            k.fmtid = GUID_DEVPROP_BUSDESC_FMT;
+            k.pid = 4; // DEVPKEY_Device_BusReportedDeviceDesc
+            uint pt = 0, len = 512;
+            byte[] buf = new byte[512];
+            if (CM_Get_DevNode_PropertyW(devInst, ref k, out pt, buf, ref len, 0) == 0 && len >= 2)
+                return System.Text.Encoding.Unicode.GetString(buf, 0, (int)len).TrimEnd('\0').Trim();
+            return "";
+        }
+
+        // A REG_SZ / REG_MULTI_SZ device property by CM_DRP_* number ("" when missing); multi-strings keep their '\0' separators
+        static string GetDevNodeRegString(uint devInst, uint prop)
+        {
+            if (devInst == 0) return "";
+            uint rt, len = 1024;
+            byte[] buf = new byte[1024];
+            int cr = CM_Get_DevNode_Registry_PropertyW(devInst, prop, out rt, buf, ref len, 0);
+            if (cr == 0x1A && len > 1024u && len <= 65536u) // CR_BUFFER_SMALL
+            {
+                buf = new byte[len];
+                cr = CM_Get_DevNode_Registry_PropertyW(devInst, prop, out rt, buf, ref len, 0);
+            }
+            if (cr == 0 && len >= 2)
+                return System.Text.Encoding.Unicode.GetString(buf, 0, (int)len).TrimEnd('\0').Trim();
+            return "";
+        }
+
+        // A USB hub between a device and its controller's root hub (in a monitor, keyboard or desk hub, or built into the PC).
+        // Not the root hub, and not the Rate Matching Hub that older Intel chipsets put behind every USB 2.0 port.
+        static bool IsUsbHubNode(uint devInst, string devId)
+        {
+            if (string.IsNullOrEmpty(devId) || devId.IndexOf("ROOT_HUB", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (devId.StartsWith("USB\\VID_8087&PID_0020", StringComparison.OrdinalIgnoreCase) ||
+                devId.StartsWith("USB\\VID_8087&PID_0024", StringComparison.OrdinalIgnoreCase) ||
+                devId.StartsWith("USB\\VID_8087&PID_8000", StringComparison.OrdinalIgnoreCase) ||
+                devId.StartsWith("USB\\VID_8087&PID_8001", StringComparison.OrdinalIgnoreCase) ||
+                devId.StartsWith("USB\\VID_8087&PID_8008", StringComparison.OrdinalIgnoreCase) ||
+                devId.StartsWith("USB\\VID_8087&PID_8009", StringComparison.OrdinalIgnoreCase)) return false;
+            if (GetDevNodeBusDesc(devInst).IndexOf("Rate Matching", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            // usbhub3 / usbhub, or a vendor USB 3 stack's own hub driver
+            return GetDevNodeRegString(devInst, 0x05u).IndexOf("hub", StringComparison.OrdinalIgnoreCase) >= 0; // CM_DRP_SERVICE
+        }
+
+        // A keyboard that also reports a mouse (for mouse keys or macros): a boot keyboard interface and no boot mouse
+        // interface. Mice and 2.4 GHz receivers with a keyboard interface for their extra buttons have a boot mouse one too.
+        static bool IsBootKeyboardWithoutBootMouse(uint usbInst)
+        {
+            bool kbd = false, mouse = false;
+            NoteHidBootProtocol(GetDevNodeRegString(usbInst, 0x03u), ref kbd, ref mouse); // CM_DRP_COMPATIBLEIDS
+            uint child;
+            if (CM_Get_Child(out child, usbInst, 0) == 0)
+            {
+                for (int n = 0; n < 32; n++)
+                {
+                    NoteHidBootProtocol(GetDevNodeRegString(child, 0x03u), ref kbd, ref mouse);
+                    uint next;
+                    if (CM_Get_Sibling(out next, child, 0) != 0) break;
+                    child = next;
+                }
+            }
+            return kbd && !mouse;
+        }
+
+        static void NoteHidBootProtocol(string compatibleIds, ref bool kbd, ref bool mouse)
+        {
+            if (compatibleIds.IndexOf("Class_03&SubClass_01&Prot_01", StringComparison.OrdinalIgnoreCase) >= 0) kbd = true;
+            if (compatibleIds.IndexOf("Class_03&SubClass_01&Prot_02", StringComparison.OrdinalIgnoreCase) >= 0) mouse = true;
+        }
+
+        static bool IsXboxWirelessAdapter(string devId, string friendly, string desc)
+        {
+            if (!string.IsNullOrEmpty(devId) && (
+                devId.IndexOf("VID_045E&PID_02E6", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                devId.IndexOf("VID_045E&PID_02FE", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                devId.IndexOf("VID_045E&PID_02F0", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                devId.IndexOf("VID_045E&PID_02F1", StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+            if (!string.IsNullOrEmpty(friendly) && (
+                friendly.IndexOf("Xbox Wireless Adapter", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                friendly.IndexOf("Xbox ACC", StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+            if (!string.IsNullOrEmpty(desc) && (
+                desc.IndexOf("Xbox Wireless Adapter", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                desc.IndexOf("Xbox ACC", StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+            return false;
+        }
+
+        static bool IsGamepadOnboardAudioId(string devId)
+        {
+            if (string.IsNullOrEmpty(devId)) return false;
+            return devId.IndexOf("VID_054C&PID_05C4", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   devId.IndexOf("VID_054C&PID_09CC", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   devId.IndexOf("VID_054C&PID_0CE6", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   devId.IndexOf("VID_054C&PID_0DF2", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   devId.IndexOf("VID_054C&PID_0BA0", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static UsbControllerPeripheralInfo[] GetUsbPeripheralMap()
+        {
+            UsbInputPathInfo[] unusedPaths;
+            return GetUsbPeripheralMap(out unusedPaths);
+        }
+
+        // The same walk, plus one entry per wired or Bluetooth mouse / controller: the controller it ends up on and
+        // how many USB hubs sit in between (PC Health Check's Mouse & controller USB card)
+        public static UsbControllerPeripheralInfo[] GetUsbPeripheralMap(out UsbInputPathInfo[] inputPaths)
+        {
+            List<UsbInputPathInfo> paths = new List<UsbInputPathInfo>();
+            HashSet<string> seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, UsbControllerPeripheralInfo> map = new Dictionary<string, UsbControllerPeripheralInfo>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, HashSet<string>> seenLabels = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, HashSet<string>> seenMice = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, HashSet<string>> seenControllers = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> controllerUsbNodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] classGuids = new string[] {
+                "4d36e96f-e325-11ce-bfc1-08002be10318", // Mouse
+                "4d36e96b-e325-11ce-bfc1-08002be10318", // Keyboard
+                "d61ca365-5af4-4486-998b-9db4734c6ca3", // Xbox 360 / XInput USB & 2.4 GHz controllers
+                "05f5cfe2-4733-4950-a6bb-07aad01a3a84", // Xbox One / Series GIP controllers
+                "745a17a0-74d3-11d0-b6fe-00a0c90f57da", // HIDClass (strictly filtered to HID_DEVICE_SYSTEM_GAME gamepads)
+                "4d36e96c-e325-11ce-bfc1-08002be10318", // Audio/Media
+                "ca3e7ab9-b4c3-4ae6-8251-579ef933890f", // Camera
+                "4d36e967-e325-11ce-bfc1-08002be10318", // Disk
+                "4d36e972-e325-11ce-bfc1-08002be10318", // USB Network (Ethernet/Wi-Fi dongles)
+                "6bdd1fc6-810f-11d0-bec7-08002be2092f", // USB Image / Capture
+                "4d36e965-e325-11ce-bfc1-08002be10318", // CD/DVD drives
+                "4d36e980-e325-11ce-bfc1-08002be10318"  // Floppy drives
+            };
+            string[] classTags = new string[] { "Mouse", "Keyboard", "Controller", "Controller", "HidGame", "Audio", "Camera", "Disk", "Network", "Capture", "Disk", "Disk" };
+
+            for (int ci = 0; ci < classGuids.Length; ci++)
+            {
+                Guid g = new Guid(classGuids[ci]);
+                string rawTag = classTags[ci];
+                IntPtr h = SetupDiGetClassDevsW(ref g, null, IntPtr.Zero, 2); // DIGCF_PRESENT
+                if (h == IntPtr.Zero || h == new IntPtr(-1)) continue;
+                try
+                {
+                    SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                    d.cbSize = (uint)Marshal.SizeOf(d);
+                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                    {
+                        if (!IsDevNodeActiveConnected(h, ref d)) continue;
+                        string tag = rawTag;
+                        sb.Clear();
+                        string startId = (CM_Get_Device_IDW(d.DevInst, sb, sb.Capacity, 0) == 0) ? sb.ToString() : "";
+                        if (tag == "HidGame")
+                        {
+                            if (startId.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase) ||
+                                startId.IndexOf("VIGEM", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                            string hwIds = GetDevStrProp(h, ref d, 1);   // SPDRP_HARDWAREID
+                            string compIds = GetDevStrProp(h, ref d, 2); // SPDRP_COMPATIBLEIDS
+                            bool isGameHid = (hwIds.IndexOf("HID_DEVICE_SYSTEM_GAME", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                             (compIds.IndexOf("HID_DEVICE_SYSTEM_GAME", StringComparison.OrdinalIgnoreCase) >= 0);
+                            if (!isGameHid) continue;
+                            tag = "Controller";
+                        }
+                        else if (tag == "Controller")
+                        {
+                            if (startId.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase) ||
+                                startId.IndexOf("VIGEM", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        }
+                        string friendly = GetDevStrProp(h, ref d, 12).Trim();
+                        string desc = GetDevStrProp(h, ref d, 0).Trim();
+                        if (tag == "Network")
+                        {
+                            if (!startId.StartsWith("USB\\", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (IsXboxWirelessAdapter(startId, friendly, desc)) continue;
+                        }
+                        if (tag == "Audio" && IsGamepadOnboardAudioId(startId)) continue;
+                        bool viaUsb = startId.StartsWith("USB\\", StringComparison.OrdinalIgnoreCase) ||
+                                      startId.StartsWith("XUSB\\", StringComparison.OrdinalIgnoreCase) ||
+                                      startId.StartsWith("BTHENUM\\", StringComparison.OrdinalIgnoreCase) ||
+                                      startId.StartsWith("BTHLE\\", StringComparison.OrdinalIgnoreCase) ||
+                                      startId.StartsWith("BTHLEDEVICE\\", StringComparison.OrdinalIgnoreCase) ||
+                                      startId.StartsWith("USBSTOR\\", StringComparison.OrdinalIgnoreCase);
+                        bool isBt = startId.StartsWith("BTHENUM\\", StringComparison.OrdinalIgnoreCase) ||
+                                    startId.StartsWith("BTHLE\\", StringComparison.OrdinalIgnoreCase) ||
+                                    startId.StartsWith("BTHLEDEVICE\\", StringComparison.OrdinalIgnoreCase);
+                        string bestName = "";
+                        string b0 = GetDevNodeBusDesc(d.DevInst);
+                        if (!IsGenericUsbName(b0)) bestName = b0;
+                        else if (!IsGenericUsbName(friendly)) bestName = friendly;
+
+                        string ownUsbDevId = "";
+                        uint ownUsbInst = 0;
+                        if (startId.StartsWith("USB\\VID_", StringComparison.OrdinalIgnoreCase) &&
+                            startId.IndexOf("&MI_", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            ownUsbDevId = startId;
+                            ownUsbInst = d.DevInst;
+                        }
+                        bool isOwnControllerAudio = false;
+                        uint cur = d.DevInst;
+                        string pciId = "";
+                        uint pciInst = 0;
+                        int hubCount = 0;
+                        for (int depth = 0; depth < 16; depth++)
+                        {
+                            uint par;
+                            if (CM_Get_Parent(out par, cur, 0) != 0) break;
+                            sb.Clear();
+                            if (CM_Get_Device_IDW(par, sb, sb.Capacity, 0) != 0) break;
+                            string pid = sb.ToString();
+                            if (pid.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase))
+                            {
+                                pciId = pid;
+                                pciInst = par;
+                                break;
+                            }
+                            if ((tag == "Mouse" || tag == "Controller") && IsUsbHubNode(par, pid)) hubCount++;
+                            if (string.IsNullOrEmpty(ownUsbDevId) &&
+                                pid.StartsWith("USB\\VID_", StringComparison.OrdinalIgnoreCase) &&
+                                pid.IndexOf("&MI_", StringComparison.OrdinalIgnoreCase) < 0)
+                            {
+                                ownUsbDevId = pid;
+                                ownUsbInst = par;
+                            }
+                            if (tag == "Audio" && (controllerUsbNodes.Contains(pid) || IsGamepadOnboardAudioId(pid)))
+                            {
+                                isOwnControllerAudio = true;
+                            }
+                            if (pid.StartsWith("USB\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("USBSTOR\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("XUSB\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("IUSB3\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("IUSB3HUB\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("NUSB3\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("NUSB3HUB\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("RUSB3\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("RUSB3HUB\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("AMDUSB30\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("AMDHUB30\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("ASMEDIAUSBD_HUB\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("ASMTHUB3\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("ETRONUSB3\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("ETRONHUB3\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("FLUSB3\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("FTHUB\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("VUSB3HUB\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("VIAHUB3\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("TIUSB3\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("BTH\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("BTHENUM\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("BTHLE\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("BTHLEDEVICE\\", StringComparison.OrdinalIgnoreCase))
+                            {
+                                viaUsb = true;
+                            }
+                            if (pid.StartsWith("BTH\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("BTHENUM\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("BTHLE\\", StringComparison.OrdinalIgnoreCase) ||
+                                pid.StartsWith("BTHLEDEVICE\\", StringComparison.OrdinalIgnoreCase))
+                            {
+                                isBt = true;
+                            }
+                            if (string.IsNullOrEmpty(bestName) &&
+                                pid.IndexOf("ROOT_HUB", StringComparison.OrdinalIgnoreCase) < 0)
+                            {
+                                string bn = GetDevNodeBusDesc(par);
+                                if (!IsGenericUsbName(bn)) bestName = bn;
+                            }
+                            cur = par;
+                        }
+                        if (string.IsNullOrEmpty(pciId) || !viaUsb) continue;
+                        if (tag == "Audio" && isOwnControllerAudio) continue;
+                        if (tag == "Controller" && !string.IsNullOrEmpty(ownUsbDevId))
+                        {
+                            controllerUsbNodes.Add(ownUsbDevId);
+                        }
+                        if (string.IsNullOrEmpty(bestName))
+                        {
+                            if (!IsGenericUsbName(friendly)) bestName = friendly;
+                            else if (!IsGenericUsbName(desc)) bestName = desc;
+                            else bestName = !string.IsNullOrEmpty(friendly) ? friendly : (!string.IsNullOrEmpty(desc) ? desc : tag);
+                        }
+
+                        UsbControllerPeripheralInfo entry;
+                        if (!map.TryGetValue(pciId, out entry))
+                        {
+                            entry = new UsbControllerPeripheralInfo();
+                            entry.PciPnpId = pciId;
+                            map[pciId] = entry;
+                            seenLabels[pciId] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            seenMice[pciId] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            seenControllers[pciId] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        }
+                        if (tag == "Mouse")
+                        {
+                            entry.HasMouse = true;
+                            if (!isBt)
+                            {
+                                entry.HasWiredMouse = true;
+                                seenMice[pciId].Add(bestName);
+                            }
+                        }
+                        else if (tag == "Keyboard") entry.HasKeyboard = true;
+                        else if (tag == "Controller")
+                        {
+                            entry.HasController = true;
+                            if (!isBt)
+                            {
+                                entry.HasWiredController = true;
+                                seenControllers[pciId].Add(bestName);
+                            }
+                        }
+                        else if (tag == "Audio") entry.HasAudio = true;
+                        else if (tag == "Camera") entry.HasCamera = true;
+                        else if (tag == "Disk") entry.HasDisk = true;
+                        else if (tag == "Network") entry.HasNetwork = true;
+                        else if (tag == "Capture") entry.HasCapture = true;
+                        seenLabels[pciId].Add(bestName + " (" + tag + (isBt ? " [Bluetooth]" : "") + ")");
+                        if (tag == "Mouse" || tag == "Controller")
+                        {
+                            // One entry per device: a mouse with several HID interfaces counts once. A Bluetooth device's
+                            // first USB parent is the Bluetooth radio, so those are told apart by name instead.
+                            string pathKey = tag + "|" + ((!isBt && !string.IsNullOrEmpty(ownUsbDevId)) ? ownUsbDevId : (bestName + "|" + pciId + "|" + (isBt ? "bt" : "")));
+                            if (seenPaths.Add(pathKey))
+                            {
+                                UsbInputPathInfo p = new UsbInputPathInfo();
+                                p.Tag = tag;
+                                p.Name = bestName;
+                                p.IsBluetooth = isBt;
+                                p.IsKeyboard = (tag == "Mouse" && !isBt && ownUsbInst != 0 && IsBootKeyboardWithoutBootMouse(ownUsbInst));
+                                p.HubCount = isBt ? 0 : hubCount;
+                                p.PciPnpId = pciId;
+                                p.ControllerName = GetDevNodeRegString(pciInst, 0x0Du); // CM_DRP_FRIENDLYNAME
+                                if (string.IsNullOrEmpty(p.ControllerName)) p.ControllerName = GetDevNodeRegString(pciInst, 0x01u); // CM_DRP_DEVICEDESC
+                                p.ControllerService = GetDevNodeRegString(pciInst, 0x05u); // CM_DRP_SERVICE
+                                p.ControllerCompatibleIds = GetDevNodeRegString(pciInst, 0x03u).Replace('\0', ';').Trim(';'); // CM_DRP_COMPATIBLEIDS
+                                paths.Add(p);
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    SetupDiDestroyDeviceInfoList(h);
+                }
+            }
+
+            List<UsbControllerPeripheralInfo> result = new List<UsbControllerPeripheralInfo>();
+            foreach (KeyValuePair<string, UsbControllerPeripheralInfo> kv in map)
+            {
+                UsbControllerPeripheralInfo e = kv.Value;
+                e.SharedWithHighBandwidth = (e.HasAudio || e.HasCamera || e.HasDisk || e.HasNetwork || e.HasCapture);
+                List<string> mList = new List<string>(seenMice[kv.Key]);
+                mList.Sort(StringComparer.OrdinalIgnoreCase);
+                e.MouseNames = mList.ToArray();
+                List<string> cList = new List<string>(seenControllers[kv.Key]);
+                cList.Sort(StringComparer.OrdinalIgnoreCase);
+                e.ControllerNames = cList.ToArray();
+                List<string> lList = new List<string>(seenLabels[kv.Key]);
+                lList.Sort(StringComparer.OrdinalIgnoreCase);
+                e.DeviceLabels = lList.ToArray();
+                e.SummaryText = string.Join(", ", e.DeviceLabels);
+                result.Add(e);
+            }
+            inputPaths = paths.ToArray();
+            return result.ToArray();
+        }
+
+        // --- Active Power Plan AC Core Parking values via powrprof.dll (no child process) ---
+        public static CoreParkingAcInfo GetCoreParkingAc()
+        {
+            CoreParkingAcInfo info = new CoreParkingAcInfo();
+            info.Ok = false;
+            info.SchemeGuid = "";
+            info.MinCoresAc = -1;
+            info.MinCores1Ac = -1;
+            IntPtr pGuid = IntPtr.Zero;
+            try
+            {
+                if (PowerGetActiveScheme(IntPtr.Zero, out pGuid) != 0 || pGuid == IntPtr.Zero) return info;
+                Guid sch = (Guid)Marshal.PtrToStructure(pGuid, typeof(Guid));
+                info.SchemeGuid = sch.ToString();
+                Guid sub = new Guid("54533251-82be-4824-96c1-47b60b740d00");
+                Guid c0 = new Guid("0cc5b647-c1df-4637-891a-dec35c318583");
+                Guid c1 = new Guid("0cc5b647-c1df-4637-891a-dec35c318584");
+                uint v0 = 0, v1 = 0;
+                if (PowerReadACValueIndex(IntPtr.Zero, ref sch, ref sub, ref c0, out v0) == 0) info.MinCoresAc = (int)v0;
+                if (PowerReadACValueIndex(IntPtr.Zero, ref sch, ref sub, ref c1, out v1) == 0) info.MinCores1Ac = (int)v1;
+                info.Ok = (info.MinCoresAc >= 0 || info.MinCores1Ac >= 0);
+            }
+            catch { }
+            finally
+            {
+                if (pGuid != IntPtr.Zero) LocalFree(pGuid);
+            }
+            return info;
+        }
+
+        public static int ReadPowerAcValueIndex(string schemeGuid, string subGroupGuid, string settingGuid)
+        {
+            try
+            {
+                Guid sch = new Guid(schemeGuid);
+                Guid sub = new Guid(subGroupGuid);
+                Guid set = new Guid(settingGuid);
+                uint val = 0;
+                if (PowerReadACValueIndex(IntPtr.Zero, ref sch, ref sub, ref set, out val) == 0)
+                    return unchecked((int)val);
+            }
+            catch { }
+            return -1;
+        }
         [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface", CallingConvention = CallingConvention.Cdecl)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         static extern IntPtr NvQueryInterface(uint id);
@@ -1365,7 +2271,7 @@ namespace ZeroHook
                     BitConverter.GetBytes((uint)(68u | (1u << 16))).CopyTo(cbuf, 0);
                     BitConverter.GetBytes((ushort)68).CopyTo(cbuf, 4);
                     BitConverter.GetBytes((uint)0x1002u).CopyTo(cbuf, 8); // NV_MONITOR_CAPS_TYPE_GENERIC
-                    if (getCaps(priId, cbuf) != 0 || cbuf[16] == 0) return;
+                    if (getCaps(priId, cbuf) != 0 || (cbuf[16] & 0x01) == 0) return;
 
                     byte flags = cbuf[17];
                     bool suppVrr = (flags & 0x01) != 0;
@@ -1373,39 +2279,42 @@ namespace ZeroHook
                     bool curVrr = (flags & 0x10) != 0;
 
                     int vrrMode = -1;
-                    NvCreateSessDel createSess = GetNvFn<NvCreateSessDel>(0x0694D52Eu);
-                    NvDestroySessDel destroySess = GetNvFn<NvDestroySessDel>(0xDAD9CFF8u);
-                    NvLoadSettDel loadSett = GetNvFn<NvLoadSettDel>(0x375DBD6Bu);
-                    NvGetBaseProfDel getBase = GetNvFn<NvGetBaseProfDel>(0xDA8466A0u);
-                    NvGetSettDel getSett = GetNvFn<NvGetSettDel>(0x73BF8338u);
-                    if (createSess != null && destroySess != null && loadSett != null && getBase != null && getSett != null)
+                    if (curVrr)
                     {
-                        IntPtr hSess = IntPtr.Zero;
-                        if (createSess(out hSess) == 0 && hSess != IntPtr.Zero)
+                        NvCreateSessDel createSess = GetNvFn<NvCreateSessDel>(0x0694D52Eu);
+                        NvDestroySessDel destroySess = GetNvFn<NvDestroySessDel>(0xDAD9CFF8u);
+                        NvLoadSettDel loadSett = GetNvFn<NvLoadSettDel>(0x375DBD6Bu);
+                        NvGetBaseProfDel getBase = GetNvFn<NvGetBaseProfDel>(0xDA8466A0u);
+                        NvGetSettDel getSett = GetNvFn<NvGetSettDel>(0x73BF8338u);
+                        if (createSess != null && destroySess != null && loadSett != null && getBase != null && getSett != null)
                         {
-                            try
+                            IntPtr hSess = IntPtr.Zero;
+                            if (createSess(out hSess) == 0 && hSess != IntPtr.Zero)
                             {
-                                IntPtr hProf = IntPtr.Zero;
-                                if (loadSett(hSess) == 0 && getBase(hSess, out hProf) == 0 && hProf != IntPtr.Zero)
+                                try
                                 {
-                                    byte[] sbuf = new byte[12320];
-                                    BitConverter.GetBytes((uint)0x00013020u).CopyTo(sbuf, 0); // NVDRS_SETTING_VER1
-                                    int rG = getSett(hSess, hProf, 0x1194F158u, sbuf); // VRR_MODE_ID
-                                    if (rG != 0)
+                                    IntPtr hProf = IntPtr.Zero;
+                                    if (loadSett(hSess) == 0 && getBase(hSess, out hProf) == 0 && hProf != IntPtr.Zero)
                                     {
-                                        Array.Clear(sbuf, 0, sbuf.Length);
-                                        BitConverter.GetBytes((uint)0x00013020u).CopyTo(sbuf, 0);
-                                        rG = getSett(hSess, hProf, 0x1094F1F7u, sbuf); // VRRREQUESTSTATE_ID
-                                    }
-                                    if (rG == 0)
-                                    {
-                                        vrrMode = (int)BitConverter.ToUInt32(sbuf, 8220);
+                                        byte[] sbuf = new byte[12320];
+                                        BitConverter.GetBytes((uint)0x00013020u).CopyTo(sbuf, 0); // NVDRS_SETTING_VER1
+                                        int rG = getSett(hSess, hProf, 0x1194F158u, sbuf); // VRR_MODE_ID
+                                        if (rG != 0)
+                                        {
+                                            Array.Clear(sbuf, 0, sbuf.Length);
+                                            BitConverter.GetBytes((uint)0x00013020u).CopyTo(sbuf, 0);
+                                            rG = getSett(hSess, hProf, 0x1094F1F7u, sbuf); // VRRREQUESTSTATE_ID
+                                        }
+                                        if (rG == 0)
+                                        {
+                                            vrrMode = (int)BitConverter.ToUInt32(sbuf, 8220);
+                                        }
                                     }
                                 }
-                            }
-                            finally
-                            {
-                                destroySess(hSess);
+                                finally
+                                {
+                                    destroySess(hSess);
+                                }
                             }
                         }
                     }
@@ -1587,6 +2496,8 @@ namespace ZeroHook
             }
         }
 
+        private static readonly object _vrrSync = new object();
+
         public static GpuVrrInfo GetGpuVrrStatus()
         {
             GpuVrrInfo info = new GpuVrrInfo();
@@ -1609,27 +2520,32 @@ namespace ZeroHook
                 if (isPri || !foundPri)
                 {
                     priDevId = dd.DeviceID ?? "";
+                    priW = 0; priH = 0; priHz = 0;
                     DEVMODE cur = new DEVMODE();
                     cur.dmSize = (short)Marshal.SizeOf(cur);
                     if (EnumDisplaySettings(dd.DeviceName, -1, ref cur))
                     {
-                        priW = cur.dmPelsWidth;
-                        priH = cur.dmPelsHeight;
+                        bool rot90 = ((cur.dmFields & 0x80) != 0) && (cur.dmDisplayOrientation == 1 || cur.dmDisplayOrientation == 3);
+                        priW = rot90 ? cur.dmPelsHeight : cur.dmPelsWidth;
+                        priH = rot90 ? cur.dmPelsWidth : cur.dmPelsHeight;
                         priHz = cur.dmDisplayFrequency;
                     }
                     if (isPri) { foundPri = true; break; }
                 }
             }
 
-            if (priDevId.IndexOf("VEN_10DE", StringComparison.OrdinalIgnoreCase) >= 0)
+            lock (_vrrSync)
             {
-                if (File.Exists(Path.Combine(Environment.SystemDirectory, "nvapi64.dll")))
-                    QueryNvidiaVrr(info);
-            }
-            else if (priDevId.IndexOf("VEN_1002", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                if (File.Exists(Path.Combine(Environment.SystemDirectory, "amdadlx64.dll")))
-                    QueryAmdVrr(info, priW, priH, priHz);
+                if (priDevId.IndexOf("VEN_10DE", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (File.Exists(Path.Combine(Environment.SystemDirectory, "nvapi64.dll")))
+                        QueryNvidiaVrr(info);
+                }
+                else if (priDevId.IndexOf("VEN_1002", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (File.Exists(Path.Combine(Environment.SystemDirectory, "amdadlx64.dll")))
+                        QueryAmdVrr(info, priW, priH, priHz);
+                }
             }
             return info;
         }
@@ -1652,6 +2568,7 @@ namespace ZeroHook.DpcBench
         public int Over100;
         public int Over500;
         public int Over1000;
+        public int GcSkipped;
         public int GcOver500;
     }
 
@@ -1676,25 +2593,37 @@ namespace ZeroHook.DpcBench
         [DllImport("ntdll.dll")]
         static extern int NtQueryTimerResolution(out uint min, out uint max, out uint cur);
 
+        static readonly object sync = new object();
         static volatile bool cancelFlag;
         static volatile bool running;
         static Thread worker;
-        public static ZhDpcTimerResult LastResult;
+        public static volatile ZhDpcTimerResult LastResult;
 
         public static bool IsRunning { get { return running; } }
 
         public static void Start(int seconds)
         {
-            cancelFlag = false;
-            LastResult = null;
-            running = true;
-            worker = new Thread(delegate() { Run(seconds); });
-            worker.IsBackground = true;
-            worker.Start();
+            if (seconds < 1) seconds = 1;
+            lock (sync)
+            {
+                if (running) return;
+                cancelFlag = false;
+                LastResult = null;
+                running = true;
+                Thread w = new Thread(delegate() { Run(seconds); });
+                w.IsBackground = true;
+                worker = w;
+                w.Start();
+            }
         }
 
         public static void Cancel() { cancelFlag = true; }
-        public static void Join() { if (worker != null) worker.Join(); }
+        public static void Join()
+        {
+            Thread w;
+            lock (sync) { w = worker; }
+            if (w != null) w.Join();
+        }
 
         static double Quantile(double[] sorted, double q)
         {
@@ -1704,8 +2633,61 @@ namespace ZeroHook.DpcBench
             return sorted[i];
         }
 
+        public static ZhDpcTimerResult Summarize(double[] late, bool[] gc, int n, bool hiRes, double timerResMs)
+        {
+            ZhDpcTimerResult res = new ZhDpcTimerResult();
+            res.HighResolution = hiRes;
+            res.TimerResMs = timerResMs;
+            if (late == null || n <= 0) return res;
+            if (n > late.Length) n = late.Length;
+            int cleanCount = 0;
+            for (int i = 0; i < n; i++)
+            {
+                bool isGc = (gc != null && i < gc.Length && gc[i]);
+                if (!isGc) cleanCount++;
+            }
+            bool useCleanOnly = (cleanCount > 0);
+            int useN = useCleanOnly ? cleanCount : n;
+            double[] vals = new double[useN];
+            int vi = 0;
+            for (int i = 0; i < n; i++)
+            {
+                bool isGc = (gc != null && i < gc.Length && gc[i]);
+                if (useCleanOnly && isGc) continue;
+                vals[vi++] = late[i];
+            }
+            Array.Sort(vals);
+            double med = Quantile(vals, 0.5);
+            res.Count = useN;
+            res.MedianUs = med;
+            for (int i = 0; i < n; i++)
+            {
+                bool isGc = (gc != null && i < gc.Length && gc[i]);
+                double ex = late[i] - med;
+                if (isGc)
+                {
+                    res.GcSkipped++;
+                    if (ex > 500.0) res.GcOver500++;
+                    if (useCleanOnly) continue;
+                }
+                if (ex > 100.0) res.Over100++;
+                if (ex > 500.0) res.Over500++;
+                if (ex > 1000.0) res.Over1000++;
+            }
+            res.P90ExtraUs = Quantile(vals, 0.90) - med;
+            res.P99ExtraUs = Quantile(vals, 0.99) - med;
+            res.P999ExtraUs = Quantile(vals, 0.999) - med;
+            res.WorstExtraUs = vals[useN - 1] - med;
+            return res;
+        }
+
         static void Run(int seconds)
         {
+            if (seconds < 1) seconds = 1;
+            System.Runtime.GCLatencyMode prevGcMode = System.Runtime.GCSettings.LatencyMode;
+            bool changedGcMode = false;
+            IntPtr timer = IntPtr.Zero;
+            bool beganPeriod = false;
             try
             {
                 double timerResMs = 0.0;
@@ -1717,17 +2699,24 @@ namespace ZeroHook.DpcBench
                 }
                 catch { }
                 SetThreadPriority(GetCurrentThread(), 15);
-                IntPtr timer = CreateWaitableTimerExW(IntPtr.Zero, null, 0x2, 0x1F0003);
+                timer = CreateWaitableTimerExW(IntPtr.Zero, null, 0x2, 0x1F0003);
                 bool hiRes = timer != IntPtr.Zero;
                 if (!hiRes)
                 {
                     timer = CreateWaitableTimerExW(IntPtr.Zero, null, 0, 0x1F0003);
-                    timeBeginPeriod(1);
+                    if (timer == IntPtr.Zero) return;
+                    beganPeriod = (timeBeginPeriod(1) == 0);
                 }
                 long freq = Stopwatch.Frequency;
                 int max = seconds * 1000 + 200;
                 double[] late = new double[max];
                 bool[] gc = new bool[max];
+                try
+                {
+                    System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
+                    changedGcMode = true;
+                }
+                catch { }
                 // 1.25 ms sits mid-way between 0.500 ms / 0.507 ms / 1.000 ms clock ticks so custom
                 // 0.500 ms timer resolution cannot cause a bimodal +500 us quantization split.
                 long due = -12500L; // 1.25 ms
@@ -1739,47 +2728,28 @@ namespace ZeroHook.DpcBench
                     long s = Stopwatch.GetTimestamp();
                     if (s >= stop) break;
                     int c0 = GC.CollectionCount(0);
-                    SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false);
-                    WaitForSingleObject(timer, 0xFFFFFFFF);
+                    int c1 = GC.CollectionCount(1);
+                    int c2 = GC.CollectionCount(2);
+                    if (!SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)) break;
+                    if (WaitForSingleObject(timer, 5000u) != 0u) break;
                     long e = Stopwatch.GetTimestamp();
                     late[n] = (e - s) * 1000000.0 / freq - 1250.0;
-                    gc[n] = GC.CollectionCount(0) != c0;
+                    gc[n] = GC.CollectionCount(0) != c0 || GC.CollectionCount(1) != c1 || GC.CollectionCount(2) != c2;
                     n++;
                 }
-                if (!hiRes) timeEndPeriod(1);
-                if (timer != IntPtr.Zero) CloseHandle(timer);
 
-                ZhDpcTimerResult res = new ZhDpcTimerResult();
-                res.Count = n;
-                res.HighResolution = hiRes;
-                res.TimerResMs = timerResMs;
-                if (n > 0)
-                {
-                    double[] vals = new double[n];
-                    Array.Copy(late, vals, n);
-                    double[] sorted = (double[])vals.Clone();
-                    Array.Sort(sorted);
-                    double med = Quantile(sorted, 0.5);
-                    res.MedianUs = med;
-                    double[] extra = new double[n];
-                    for (int i = 0; i < n; i++)
-                    {
-                        double ex = vals[i] - med;
-                        extra[i] = ex;
-                        if (ex > 100.0) res.Over100++;
-                        if (ex > 500.0) { res.Over500++; if (gc[i]) res.GcOver500++; }
-                        if (ex > 1000.0) res.Over1000++;
-                    }
-                    Array.Sort(extra);
-                    res.P90ExtraUs = Quantile(extra, 0.90);
-                    res.P99ExtraUs = Quantile(extra, 0.99);
-                    res.P999ExtraUs = Quantile(extra, 0.999);
-                    res.WorstExtraUs = extra[n - 1];
-                }
-                LastResult = res;
+                LastResult = Summarize(late, gc, n, hiRes, timerResMs);
             }
+            catch { }
             finally
             {
+                if (beganPeriod) { try { timeEndPeriod(1); } catch { } }
+                if (timer != IntPtr.Zero) { try { CloseHandle(timer); } catch { } }
+                if (changedGcMode)
+                {
+                    try { System.Runtime.GCSettings.LatencyMode = prevGcMode; }
+                    catch { }
+                }
                 running = false;
             }
         }
@@ -1818,21 +2788,37 @@ namespace ZeroHook.DpcBench
 
         public void Take()
         {
+            if (cpuBuf == IntPtr.Zero || irqBuf == IntPtr.Zero) { Ok = false; return; }
             Tick = Stopwatch.GetTimestamp();
             Ok = NtQuerySystemInformation(8, cpuBuf, CpuSize * MaxCpus, out cpuLen) == 0
               && NtQuerySystemInformation(23, irqBuf, IrqSize * MaxCpus, out irqLen) == 0;
         }
 
-        public void Dispose()
+        void ReleaseBuffers()
         {
+            Ok = false;
             if (cpuBuf != IntPtr.Zero) { Marshal.FreeHGlobal(cpuBuf); cpuBuf = IntPtr.Zero; }
             if (irqBuf != IntPtr.Zero) { Marshal.FreeHGlobal(irqBuf); irqBuf = IntPtr.Zero; }
         }
 
+        public void Dispose()
+        {
+            ReleaseBuffers();
+            GC.SuppressFinalize(this);
+        }
+
+        ~ZhDpcSnap()
+        {
+            ReleaseBuffers();
+        }
+
         public static ZhDpcCpuRow[] Diff(ZhDpcSnap a, ZhDpcSnap b)
         {
-            if (a == null || b == null || !a.Ok || !b.Ok) return new ZhDpcCpuRow[0];
+            if (a == null || b == null || !a.Ok || !b.Ok || a.cpuBuf == IntPtr.Zero || b.cpuBuf == IntPtr.Zero || a.irqBuf == IntPtr.Zero || b.irqBuf == IntPtr.Zero)
+                return new ZhDpcCpuRow[0];
             int n = Math.Min(a.cpuLen / CpuSize, b.cpuLen / CpuSize);
+            int nIrq = Math.Min(a.irqLen / IrqSize, b.irqLen / IrqSize);
+            if (nIrq < n) n = nIrq;
             if (n > MaxCpus) n = MaxCpus;
             double secs = (b.Tick - a.Tick) / (double)Stopwatch.Frequency;
             if (n <= 0 || secs <= 0) return new ZhDpcCpuRow[0];
@@ -1850,6 +2836,8 @@ namespace ZeroHook.DpcBench
                 r.SwitchesPerSec = unchecked((uint)Marshal.ReadInt32(b.irqBuf, q) - (uint)Marshal.ReadInt32(a.irqBuf, q)) / secs;
                 rows[c] = r;
             }
+            GC.KeepAlive(a);
+            GC.KeepAlive(b);
             return rows;
         }
     }
@@ -1863,6 +2851,7 @@ namespace ZeroHook.DpcBench
         public double MaxUs;
         public double TotalUs;
         public int OverLimit;
+        public int Over250;
         public int Over500;
         public int Over1000;
         public string TopCpus;
@@ -1887,6 +2876,7 @@ namespace ZeroHook.DpcBench
         public ZhDriverDpcRow[] TopDpc;
         public ZhDriverDpcRow[] TopIsr;
         public ZhDpcSpikeRow[] WorstSpikes;
+        public ZhDpcSpikeRow HighestEvent;
     }
 
     // Native C# port of etl_dpcisr.py: parses uncompressed 64-bit Windows kernel ETL traces in milliseconds.
@@ -1901,9 +2891,10 @@ namespace ZeroHook.DpcBench
             public double TotalUs;
             public double MaxUs;
             public int OverLim;
+            public int Over250;
             public int Over500;
             public int Over1000;
-            public Dictionary<int, int> Cpus = new Dictionary<int, int>();
+            public int[] CpuCounts = new int[256];
         }
 
         static ushort U16(byte[] d, int o) { return (ushort)(d[o] | (d[o + 1] << 8)); }
@@ -1918,6 +2909,18 @@ namespace ZeroHook.DpcBench
             return 0;
         }
 
+        static bool ReadExact(Stream s, byte[] buf, int offset, int count)
+        {
+            int got = 0;
+            while (got < count)
+            {
+                int r = s.Read(buf, offset + got, count - got);
+                if (r <= 0) return false;
+                got += r;
+            }
+            return true;
+        }
+
         public static ZhEtlParseResult Parse(string etlPath)
         {
             ZhEtlParseResult res = new ZhEtlParseResult();
@@ -1927,92 +2930,106 @@ namespace ZeroHook.DpcBench
             try
             {
                 if (!File.Exists(etlPath)) { res.Error = "Trace file not found."; return res; }
-                byte[] data = File.ReadAllBytes(etlPath);
                 List<Ev> events = new List<Ev>(65536);
                 Dictionary<ulong, Img> imgMap = new Dictionary<ulong, Img>();
                 ulong freq = 0;
 
-                int off = 0;
-                int len = data.Length;
-                while (off + 0x48 <= len)
+                byte[] data = new byte[1048576];
+                using (FileStream fs = new FileStream(etlPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536))
                 {
-                    uint bsize = U32(data, off);
-                    if (bsize < 0x48 || off + bsize > (uint)len) break;
-                    byte cpu = data[off + 0x28];
-                    uint used = U32(data, off + 0x30);
-                    int end = off + (int)Math.Min(used, bsize);
-                    int p = off + 0x48;
-                    while (p + 8 <= end)
+                    long fileLen = fs.Length;
+                    long pos = 0;
+                    while (pos + 0x48 <= fileLen)
                     {
-                        byte htype = data[p + 2];
-                        byte flags = data[p + 3];
-                        if ((flags & 0xC0) != 0xC0) break;
-                        int hdr = HeaderLen(htype);
-                        int esize;
-                        if (hdr > 0)
+                        if (!ReadExact(fs, data, 0, 0x48)) break;
+                        uint bsize = U32(data, 0);
+                        if (bsize < 0x48 || pos + bsize > fileLen || bsize > 67108864u) break;
+                        int bsizeInt = (int)bsize;
+                        if (bsizeInt > data.Length)
                         {
-                            esize = U16(data, p + 4);
-                            if (esize < hdr || p + esize > end) break;
-                            byte etype = data[p + 6];
-                            byte group = data[p + 7];
-                            ulong ts = U64(data, p + (hdr == 16 ? 8 : 16));
-                            int plOff = p + hdr;
-                            int plLen = esize - hdr;
+                            byte[] bigger = new byte[bsizeInt];
+                            Buffer.BlockCopy(data, 0, bigger, 0, 0x48);
+                            data = bigger;
+                        }
+                        int rem = bsizeInt - 0x48;
+                        if (rem > 0 && !ReadExact(fs, data, 0x48, rem)) break;
+                        pos += bsizeInt;
 
-                            if (group == 0x0F && (etype == 0x44 || etype == 0x45 || etype == 0x42) && plLen >= 16)
+                        byte cpu = data[0x28];
+                        uint used = U32(data, 0x30);
+                        int end = (int)Math.Min(used, bsize);
+                        int p = 0x48;
+                        while (p + 8 <= end)
+                        {
+                            byte htype = data[p + 2];
+                            byte flags = data[p + 3];
+                            if ((flags & 0xC0) != 0xC0) break;
+                            int hdr = HeaderLen(htype);
+                            int esize;
+                            if (hdr > 0)
                             {
-                                Ev ev;
-                                ev.Kind = 0; // DPC
-                                ev.Cpu = cpu;
-                                ev.EndTs = ts;
-                                ev.StartTs = U64(data, plOff);
-                                ev.Routine = U64(data, plOff + 8);
-                                events.Add(ev);
-                            }
-                            else if (group == 0x0F && (etype == 0x43 || etype == 0x32) && plLen >= 16)
-                            {
-                                Ev ev;
-                                ev.Kind = 1; // ISR
-                                ev.Cpu = cpu;
-                                ev.EndTs = ts;
-                                ev.StartTs = U64(data, plOff);
-                                ev.Routine = U64(data, plOff + 8);
-                                events.Add(ev);
-                            }
-                            else if (((group == 20 && (etype == 2 || etype == 3 || etype == 4 || etype == 10)) || (group == 3 && etype == 10)) && plLen >= 58)
-                            {
-                                ulong baseAddr = U64(data, plOff);
-                                ulong imgSize = U64(data, plOff + 8);
-                                if (baseAddr >= 0xFFFF800000000000UL)
+                                esize = U16(data, p + 4);
+                                if (esize < hdr || p + esize > end) break;
+                                byte etype = data[p + 6];
+                                byte group = data[p + 7];
+                                ulong ts = U64(data, p + (hdr == 16 ? 8 : 16));
+                                int plOff = p + hdr;
+                                int plLen = esize - hdr;
+
+                                if (group == 0x0F && (etype == 0x44 || etype == 0x45 || etype == 0x42) && plLen >= 16)
                                 {
-                                    int strOff = plOff + 56;
-                                    int strMax = plLen - 56;
-                                    int strBytes = 0;
-                                    while (strBytes + 1 < strMax && (data[strOff + strBytes] != 0 || data[strOff + strBytes + 1] != 0))
-                                        strBytes += 2;
-                                    string full = Encoding.Unicode.GetString(data, strOff, strBytes);
-                                    int slash = full.LastIndexOfAny(new char[] { '\\', '/' });
-                                    string leaf = slash >= 0 ? full.Substring(slash + 1) : full;
-                                    if (!string.IsNullOrEmpty(leaf))
+                                    Ev ev;
+                                    ev.Kind = 0; // DPC
+                                    ev.Cpu = cpu;
+                                    ev.EndTs = ts;
+                                    ev.StartTs = U64(data, plOff);
+                                    ev.Routine = U64(data, plOff + 8);
+                                    events.Add(ev);
+                                }
+                                else if (group == 0x0F && (etype == 0x43 || etype == 0x32) && plLen >= 16)
+                                {
+                                    Ev ev;
+                                    ev.Kind = 1; // ISR
+                                    ev.Cpu = cpu;
+                                    ev.EndTs = ts;
+                                    ev.StartTs = U64(data, plOff);
+                                    ev.Routine = U64(data, plOff + 8);
+                                    events.Add(ev);
+                                }
+                                else if (((group == 20 && (etype == 2 || etype == 3 || etype == 4 || etype == 10)) || (group == 3 && etype == 10)) && plLen >= 58)
+                                {
+                                    ulong baseAddr = U64(data, plOff);
+                                    ulong imgSize = U64(data, plOff + 8);
+                                    if (baseAddr >= 0xFFFF800000000000UL)
                                     {
-                                        Img im; im.Base = baseAddr; im.Size = imgSize; im.Name = leaf;
-                                        imgMap[baseAddr] = im;
+                                        int strOff = plOff + 56;
+                                        int strMax = plLen - 56;
+                                        int strBytes = 0;
+                                        while (strBytes + 1 < strMax && (data[strOff + strBytes] != 0 || data[strOff + strBytes + 1] != 0))
+                                            strBytes += 2;
+                                        string full = Encoding.Unicode.GetString(data, strOff, strBytes);
+                                        int slash = full.LastIndexOfAny(new char[] { '\\', '/' });
+                                        string leaf = slash >= 0 ? full.Substring(slash + 1) : full;
+                                        if (!string.IsNullOrEmpty(leaf))
+                                        {
+                                            Img im; im.Base = baseAddr; im.Size = imgSize; im.Name = leaf;
+                                            imgMap[baseAddr] = im;
+                                        }
                                     }
                                 }
+                                else if (group == 0 && etype == 0 && plLen >= 264 && freq == 0)
+                                {
+                                    freq = U64(data, plOff + 256);
+                                }
                             }
-                            else if (group == 0 && etype == 0 && plLen >= 264 && freq == 0)
+                            else
                             {
-                                freq = U64(data, plOff + 256);
+                                esize = U16(data, p);
                             }
+                            if (esize < 8) break;
+                            p += (esize + 7) & ~7;
                         }
-                        else
-                        {
-                            esize = U16(data, p);
-                        }
-                        if (esize < 8) break;
-                        p += (esize + 7) & ~7;
                     }
-                    off += (int)bsize;
                 }
 
                 res.KernelImages = imgMap.Count;
@@ -2033,63 +3050,97 @@ namespace ZeroHook.DpcBench
                 ulong firstTs = ulong.MaxValue, lastTs = 0;
                 for (int i = 0; i < events.Count; i++)
                 {
-                    if (events[i].EndTs < firstTs) firstTs = events[i].EndTs;
-                    if (events[i].EndTs > lastTs) lastTs = events[i].EndTs;
+                    Ev ev = events[i];
+                    if (ev.EndTs == 0 || ev.EndTs < ev.StartTs || (ev.EndTs - ev.StartTs) > freq) continue;
+                    if (ev.EndTs < firstTs) firstTs = ev.EndTs;
+                    if (ev.EndTs > lastTs) lastTs = ev.EndTs;
                 }
                 double span = (lastTs > firstTs) ? ((double)(lastTs - firstTs) / (double)freq) : 1.0;
                 if (span <= 0) span = 1.0;
                 res.SpanSeconds = span;
 
-                Dictionary<string, Acc> dpcStats = new Dictionary<string, Acc>(StringComparer.OrdinalIgnoreCase);
-                Dictionary<string, Acc> isrStats = new Dictionary<string, Acc>(StringComparer.OrdinalIgnoreCase);
-                List<ZhDpcSpikeRow> spikes = new List<ZhDpcSpikeRow>(256);
+                int unknownSlot = imgs.Length;
+                Acc[] dpcArr = new Acc[unknownSlot + 1];
+                Acc[] isrArr = new Acc[unknownSlot + 1];
+                List<ZhDpcSpikeRow> spikes = new List<ZhDpcSpikeRow>(11);
+                double minSpikeUs = 0.0;
+                ZhDpcSpikeRow highestEv = null;
+                ulong lastRoutine = 0;
+                int lastSlot = -1;
 
                 for (int i = 0; i < events.Count; i++)
                 {
                     Ev ev = events[i];
-                    if (ev.EndTs < ev.StartTs) continue;
+                    if (ev.EndTs == 0 || ev.EndTs < ev.StartTs || (ev.EndTs - ev.StartTs) > freq) continue;
                     double us = (double)(ev.EndTs - ev.StartTs) * 1000000.0 / (double)freq;
                     if (us < 0 || us > 1000000.0) continue;
                     double atSec = (ev.StartTs >= firstTs) ? ((double)(ev.StartTs - firstTs) / (double)freq) : 0.0;
                     if (atSec < 0.25) continue; // skip 0.25s trace startup burst
 
-                    string mod = "unknown";
-                    int idx = Array.BinarySearch(bases, ev.Routine);
-                    if (idx < 0) idx = (~idx) - 1;
-                    if (idx >= 0 && idx < imgs.Length && ev.Routine >= imgs[idx].Base && ev.Routine < imgs[idx].Base + imgs[idx].Size)
-                        mod = imgs[idx].Name;
+                    int slot;
+                    if (lastSlot >= 0 && ev.Routine == lastRoutine)
+                    {
+                        slot = lastSlot;
+                    }
+                    else
+                    {
+                        slot = unknownSlot;
+                        int idx = Array.BinarySearch(bases, ev.Routine);
+                        if (idx < 0) idx = (~idx) - 1;
+                        if (idx >= 0 && idx < imgs.Length && ev.Routine >= imgs[idx].Base && (ev.Routine - imgs[idx].Base) < imgs[idx].Size)
+                            slot = idx;
+                        lastRoutine = ev.Routine;
+                        lastSlot = slot;
+                    }
 
                     bool isIsr = (ev.Kind == 1);
-                    Dictionary<string, Acc> map = isIsr ? isrStats : dpcStats;
-                    Acc a;
-                    if (!map.TryGetValue(mod, out a)) { a = new Acc(); map[mod] = a; }
+                    Acc[] arr = isIsr ? isrArr : dpcArr;
+                    Acc a = arr[slot];
+                    if (a == null) { a = new Acc(); arr[slot] = a; }
                     a.Count++;
                     a.TotalUs += us;
                     if (us > a.MaxUs) a.MaxUs = us;
                     double lim = isIsr ? 25.0 : 100.0;
                     if (us > lim) a.OverLim++;
+                    if (us > 250.0) a.Over250++;
                     if (us > 500.0) a.Over500++;
                     if (us > 1000.0) a.Over1000++;
-                    int cc; a.Cpus.TryGetValue(ev.Cpu, out cc); a.Cpus[ev.Cpu] = cc + 1;
+                    a.CpuCounts[ev.Cpu]++;
 
-                    if (us >= lim)
+                    if (highestEv == null || us > highestEv.Us)
                     {
+                        string mod = (slot < imgs.Length) ? imgs[slot].Name : "unknown";
+                        highestEv = new ZhDpcSpikeRow();
+                        highestEv.Us = us;
+                        highestEv.Kind = isIsr ? "ISR" : "DPC";
+                        highestEv.Driver = mod;
+                        highestEv.Cpu = ev.Cpu;
+                        highestEv.AtSec = atSec;
+                    }
+
+                    if (us >= lim && (spikes.Count < 10 || us > minSpikeUs))
+                    {
+                        string mod = (slot < imgs.Length) ? imgs[slot].Name : "unknown";
                         ZhDpcSpikeRow sp = new ZhDpcSpikeRow();
                         sp.Us = us;
                         sp.Kind = isIsr ? "ISR" : "DPC";
                         sp.Driver = mod;
                         sp.Cpu = ev.Cpu;
                         sp.AtSec = atSec;
-                        spikes.Add(sp);
+                        int ins = spikes.Count;
+                        while (ins > 0 && spikes[ins - 1].Us < us) ins--;
+                        spikes.Insert(ins, sp);
+                        if (spikes.Count > 10) spikes.RemoveAt(10);
+                        if (spikes.Count == 10) minSpikeUs = spikes[9].Us;
                     }
                 }
 
-                res.TopDpc = BuildRows("DPC", dpcStats, span, 10);
-                res.TopIsr = BuildRows("ISR", isrStats, span, 10);
-                spikes.Sort(delegate(ZhDpcSpikeRow x, ZhDpcSpikeRow y) { return y.Us.CompareTo(x.Us); });
-                int spCnt = Math.Min(10, spikes.Count);
-                res.WorstSpikes = new ZhDpcSpikeRow[spCnt];
-                for (int i = 0; i < spCnt; i++) res.WorstSpikes[i] = spikes[i];
+                Dictionary<string, Acc> dpcStats = MergeAccByName(dpcArr, imgs);
+                Dictionary<string, Acc> isrStats = MergeAccByName(isrArr, imgs);
+                res.TopDpc = BuildRows("DPC", dpcStats, span, 25);
+                res.TopIsr = BuildRows("ISR", isrStats, span, 25);
+                res.WorstSpikes = spikes.ToArray();
+                res.HighestEvent = highestEv;
                 res.Ok = true;
             }
             catch (Exception ex)
@@ -2099,17 +3150,58 @@ namespace ZeroHook.DpcBench
             return res;
         }
 
+        static Dictionary<string, Acc> MergeAccByName(Acc[] arr, Img[] imgs)
+        {
+            Dictionary<string, Acc> map = new Dictionary<string, Acc>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < arr.Length; i++)
+            {
+                Acc src = arr[i];
+                if (src == null || src.Count == 0) continue;
+                string name = (i < imgs.Length) ? imgs[i].Name : "unknown";
+                Acc dst;
+                if (!map.TryGetValue(name, out dst))
+                {
+                    map[name] = src;
+                }
+                else
+                {
+                    dst.Count += src.Count;
+                    dst.TotalUs += src.TotalUs;
+                    if (src.MaxUs > dst.MaxUs) dst.MaxUs = src.MaxUs;
+                    dst.OverLim += src.OverLim;
+                    dst.Over250 += src.Over250;
+                    dst.Over500 += src.Over500;
+                    dst.Over1000 += src.Over1000;
+                    for (int c = 0; c < 256; c++) dst.CpuCounts[c] += src.CpuCounts[c];
+                }
+            }
+            return map;
+        }
+
+        static readonly HashSet<string> WatchedDrivers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "nvlddmkm.sys", "amdkmdag.sys", "amdkmdap.sys", "atikmdag.sys",
+            "igdkmdn64.sys", "igdkmd64.sys", "igdkmdnd64.sys", "dxgkrnl.sys",
+            "usbxhci.sys", "iusb3xhc.sys", "nusb3xhc.sys", "rusb3xhc.sys",
+            "asmtxhci.sys", "amdxhc.sys", "amdusb30.sys", "etronxhci.sys",
+            "flxhci.sys", "flxhcic.sys", "xhcdrv.sys", "tixhci.sys"
+        };
+
         static ZhDriverDpcRow[] BuildRows(string kind, Dictionary<string, Acc> map, double span, int limit)
         {
             List<KeyValuePair<string, Acc>> list = new List<KeyValuePair<string, Acc>>(map);
             list.Sort(delegate(KeyValuePair<string, Acc> x, KeyValuePair<string, Acc> y) { return y.Value.TotalUs.CompareTo(x.Value.TotalUs); });
-            int n = Math.Min(limit, list.Count);
-            ZhDriverDpcRow[] outRows = new ZhDriverDpcRow[n];
-            for (int i = 0; i < n; i++)
+            List<ZhDriverDpcRow> outList = new List<ZhDriverDpcRow>(Math.Min(limit, list.Count) + 4);
+            for (int i = 0; i < list.Count; i++)
             {
                 string drv = list[i].Key;
                 Acc a = list[i].Value;
-                List<KeyValuePair<int, int>> cList = new List<KeyValuePair<int, int>>(a.Cpus);
+                if (i >= limit && a.MaxUs < 250.0 && !WatchedDrivers.Contains(drv)) continue;
+                List<KeyValuePair<int, int>> cList = new List<KeyValuePair<int, int>>();
+                for (int c = 0; c < 256; c++)
+                {
+                    if (a.CpuCounts[c] > 0) cList.Add(new KeyValuePair<int, int>(c, a.CpuCounts[c]));
+                }
                 cList.Sort(delegate(KeyValuePair<int, int> x, KeyValuePair<int, int> y) { return y.Value.CompareTo(x.Value); });
                 List<string> cParts = new List<string>();
                 for (int j = 0; j < Math.Min(3, cList.Count); j++)
@@ -2122,12 +3214,13 @@ namespace ZeroHook.DpcBench
                 r.MaxUs = a.MaxUs;
                 r.TotalUs = a.TotalUs;
                 r.OverLimit = a.OverLim;
+                r.Over250 = a.Over250;
                 r.Over500 = a.Over500;
                 r.Over1000 = a.Over1000;
                 r.TopCpus = string.Join(", ", cParts.ToArray());
-                outRows[i] = r;
+                outList.Add(r);
             }
-            return outRows;
+            return outList.ToArray();
         }
     }
 }
