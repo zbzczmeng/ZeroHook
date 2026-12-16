@@ -589,10 +589,32 @@ namespace ZeroHook
             }
         }
 
-        // The launcher runs before PowerShell loads the user's language preference.
-        // Use the Windows UI language here; the main window follows its saved setting.
+        // The splash appears before PowerShell reads settings.json. Use the same preference
+        // order as an interactive launch, and fall back to Windows for Auto or unreadable settings.
         internal static bool UseSimplifiedChinese()
         {
+            foreach (var folder in new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.CommonApplicationData })
+            {
+                try
+                {
+                    string root = Environment.GetFolderPath(folder);
+                    if (string.IsNullOrEmpty(root) || !IsStrictLocalDrivePath(root)) continue;
+                    string path = Path.Combine(root, "ZeroHook", "settings.json");
+                    var file = new FileInfo(path);
+                    if (HasReparsePointInChain(path) || !file.Exists || file.Length > 2 * 1024 * 1024) continue;
+                    // Only accept the literal language option written by Save-ZeroHookSettings.
+                    Match language = Regex.Match(File.ReadAllText(path),
+                        @"[,{]\s*""UiLanguage""\s*:\s*""(zh-CN|en-US|Auto)""",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                    if (language.Success && !language.Groups[1].Value.Equals("Auto", StringComparison.OrdinalIgnoreCase))
+                        return language.Groups[1].Value.Equals("zh-CN", StringComparison.OrdinalIgnoreCase);
+                    break;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                catch (SecurityException) { }
+            }
+
             string name = CultureInfo.CurrentUICulture.Name;
             return name.Equals("zh", StringComparison.OrdinalIgnoreCase) ||
                    name.Equals("zh-CN", StringComparison.OrdinalIgnoreCase) ||
@@ -769,7 +791,7 @@ namespace ZeroHook
                 var textPrimary = FrozenBrush(0xFF, 0xFF, 0xFF);
                 var textMuted = FrozenBrush(0xB4, 0xB4, 0xC2);
                 var textVersion = FrozenBrush(0xA1, 0xA1, 0xB0);
-                var uiFont = new FontFamily("Segoe UI");
+                var uiFont = new FontFamily("Consolas, Courier New, Microsoft YaHei");
 
                 var root = new Grid();
                 root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2) });

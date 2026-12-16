@@ -1,64 +1,65 @@
-# ZeroHook 简体中文预览版（第二阶段）
+# ZeroHook v1.4.1 简体中文版
 
-> 上游同步记录：已合并上游 v1.3.9（`c68d97e`），保留第二阶段已有汉化。合并时字典包含 957 条翻译，新增着色器缓存清理、变更历史、DPC 基线、自动运行范围及通信音量优化的主要界面翻译。以下第二阶段统计为 v1.3.8 时的历史记录；当前词典共 1065 条，已补译 v1.3.9 全部 14 条更新说明、游戏模式状态、DPC 基线反馈、PCI 中断诊断提示、故障报告进度与分节标题，以及部分指南正文。Windows 图形界面尚待实机验证。
+本分支基于 [GS-ZeroHook/ZeroHook](https://github.com/GS-ZeroHook/ZeroHook)，保留原项目的版权声明和 GPL-3.0 许可证。中文改动维护在 `feature/i18n-zh-cn`，属于社区分支。
 
-基于 [GS-ZeroHook/ZeroHook](https://github.com/GS-ZeroHook/ZeroHook)，遵循原项目 GPL-3.0 许可证及版权声明。本分支不是上游官方发行版。
+## 启动和切换语言
 
-## 当前汉化范围
+已构建的 EXE 内嵌脚本和翻译词库。双击对应的 `ZeroHook.exe` 即可启动，无需另外放置翻译文件。更新源代码后，已有的 EXE 仍使用构建时的脚本。
 
-- v1.3.8 时有 897 条内嵌翻译词条，支持简体中文、English 和自动识别 Windows UI 语言。
-- 主窗口及弹窗静态文字、主要选项的 ToolTip 与风险说明、首次使用提示。
-- 主要仪表盘、DLL Hook、Defender、电脑诊断的动态状态及操作进度。
-- 14 项 Windows 优化的名称、说明和注意事项；拦截、恢复、排除名单选择窗口。
-- 使用指南标题、入门及部分常见问题正文；电脑健康检查的卡片标题、状态及部分建议；活动日志的部分显示标签。
-- C# 启动器的启动提示及两类启动错误依据 Windows UI 语言显示；启动器在主程序读取保存的语言偏好之前执行，因此暂不跟随手动语言选择。
-
-未翻译的文本保留英文。详细动态日志、诊断报告、内置指南的全部段落、应用特定数据和 Windows 原生错误仍存在英文；软件名、服务名、路径和内部标识有意保留。当前尚未完成全量 GUI 实测和编译验证。
-
-## 语言切换
-
-主界面顶部选择 Auto / 自动、English 或 简体中文，保存后关闭并重新启动 ZeroHook。Auto 根据 Windows 当前 UI 区域语言选择简体中文或英文。语言设置使用原有 settings.json 保存机制。
-
-## 更新已有本地克隆
-
-先确认工作区无未提交改动，再切换汉化分支并快进更新：
+要直接运行工作区里的最新版，请在仓库根目录打开 Windows PowerShell 5.1，执行以下命令。
 
 ```powershell
-git switch feature/i18n-zh-cn
-git pull --ff-only origin feature/i18n-zh-cn
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ZeroHook.ps1
 ```
 
-首次克隆：
+主窗口右上角可选“自动”、English 或“简体中文”。选择会保存在原有的 `settings.json` 中，关闭并重新打开程序后生效。启动画面和启动器错误提示也会读取语言偏好。选择自动或无法读取偏好时，程序根据 Windows 的界面语言选择简体中文或英文。
+
+## 构建独立的 EXE
+
+要保留仓库根目录的程序，可以在仓库根目录指定另一个输出位置。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-ZeroHook.ps1 -OutputFile .\out\zh-CN-review\ZeroHook.exe
+```
+
+构建完成后打开 `out\zh-CN-review\ZeroHook.exe`。再次构建到同一路径前，请关闭正在使用该输出文件的实例。使用默认的 `Build-ZeroHook.cmd` 或不指定输出路径时，构建目标是根目录下的 `ZeroHook.exe`。
+
+## 汉化范围
+
+- 六个主标签页及对话框，包括后台与覆盖层拦截、实时 DLL 钩子、Defender 排除项、中断亲和性、电脑诊断和 Windows 错误。
+- 首次使用、操作确认、悬停提示、进度、状态、活动日志、自动运行、启动器和配置导入导出。
+- 游戏模式、游戏控制器、RGB 灯光保护、超频与降压工具、着色器缓存、显卡设置和 Windows 优化。
+- 电脑健康检查、DPC 与延迟报告及基线对比、MSI 模式、网络 RSS、系统扫描说明和错误报告。
+- 使用指南、帧率开销、更新日志和变更历史。变更历史按原文分类，支持中文和英文关键词搜索，查看历史不会改写已有记录。
+
+保留产品名、游戏名、技术缩写、进程和服务名、文件路径、注册表键、事件代码及其他需要与系统核对的标识。Windows、驱动及第三方软件直接提供的错误消息，外部版本说明中词库尚未收录的文字，以及原始诊断和导出数据字段可能仍显示英文。语言切换不改变这些标识。
+
+## 检查翻译
+
+在仓库根目录运行本地化检查。脚本仅读取源代码并加载选定的显示函数，不启动主程序或执行系统优化。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Localization.ps1 -FailOnMissingStatic
+```
+
+添加 `-ReportPath .\localization-coverage.json` 可将结果保存为 JSON。检查覆盖 PowerShell 语法、词库重复项、格式占位符和参数数量、XAML 显示属性、语言选择及英文回退、内置更新说明、变更历史格式，以及部分实时状态和错误提示。
+
+本次 v1.4.1 检查包含 7,932 个唯一词条、468 个静态界面文本候选、1,953 处带格式参数的文案、31 个版本的 432 条更新说明及 103 种变更历史格式。静态检查不代表所有硬件组合和系统错误均已在实机上触发。
+
+## 更新源码
+
+首次获取已发布到远端的汉化分支，可执行以下命令。
 
 ```powershell
 git clone --branch feature/i18n-zh-cn https://github.com/zbzczmeng/ZeroHook.git
 cd ZeroHook
 ```
 
-## 本地检查与构建
-
-在 Windows PowerShell 5.1 中先运行只读本地化检查：
+已有克隆可在保存本地修改后，切到汉化分支并快进更新。
 
 ```powershell
-powershell.exe -NoProfile -File .\tools\Test-Localization.ps1 -FailOnMissingStatic
+git switch feature/i18n-zh-cn
+git pull --ff-only origin feature/i18n-zh-cn
 ```
 
-可使用 `-ReportPath .\localization-coverage.json` 输出扫描报告。该脚本检查 PowerShell 语法、内嵌词条、占位符及未匹配的静态界面文本，并单独测试本地化函数、英文回退和 XML 显示属性。不会启动 ZeroHook 或执行系统优化代码。静态覆盖统计并不代表完整 GUI 汉化率。
-
-检查通过后，按照原项目构建方式运行：
-
-```powershell
-.\Build-ZeroHook.cmd
-```
-
-翻译字典内嵌在 ZeroHook.ps1，EXE 不需要额外语言文件。构建依赖原项目要求的 Windows .NET Framework/WPF 编译环境。建议关闭正在运行的旧版 ZeroHook 后重新编译，先在隔离环境检查界面和语言切换，再测试系统修改操作。
-
-## 验证状态
-
-远程静态检查：897 条词条，无重复键、空词条、数字占位符不匹配。327 个唯一静态文本候选中，8 个为保留品牌名、产品列表和语言选项，其余均存在词条。该统计不包含全部动态文本。
-
-仍需执行：Windows PowerShell 5.1 语法与本地化测试、EXE 构建、不同 DPI 下的 GUI 布局测试，以及拦截、恢复、排除名单和 Auto-Run 的隔离回归测试。当前没有发布汉化 EXE。
-
-## 分支策略
-
-main 保持上游源码，汉化仅在 feature/i18n-zh-cn 开发；未经审核不合并。更新源指向本 Fork。内部服务名称、路径、注册表键和业务标识不作为翻译目标。
+应用内更新检查使用 `zbzczmeng/ZeroHook` 的发布版本。本地尚未发布的改动，需要通过工作区脚本或从该工作区重新构建的 EXE 使用。
