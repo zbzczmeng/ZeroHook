@@ -90,6 +90,16 @@ foreach ($m in $splitLabels) {
     if ($literal -match '[A-Za-z]{2,}') { throw "Separate the dynamic value from its translatable XAML text: $literal" }
 }
 
+# The keep dialog builds group labels and descriptions after loading the XAML.
+$keepGroups = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-KeepChoiceGroups' }, $true)
+if (-not $keepGroups) { throw 'Missing keep dialog groups.' }
+$keepLabels = [regex]::Matches($keepGroups.Extent.Text, '(?:Label|Text)\s*=\s*(?:\(Get-ZeroHookUiText\s+)?(?:"([^"]+)"|''((?:[^'']|'''')+)'')')
+if (-not $keepLabels.Count) { throw 'No keep dialog labels found.' }
+foreach ($m in $keepLabels) {
+    $key = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value.Replace("''", "'") }
+    if ($key -cne 'Overwolf' -and -not $catalog.ContainsKey($key)) { throw "Missing keep dialog translation: $key" }
+}
+
 # Load only pure display helpers. Never dot-source the application or run system operations.
 $functionNames = @(
     'Get-ZeroHookUiPreference', 'Get-ZeroHookUiCulture', 'Get-ZeroHookUiText',
