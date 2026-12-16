@@ -5,7 +5,7 @@ Bugs, false-positive reports, and new bloat/overlay requests go in [Issues](../.
 ## Design Rules
 
 Changes must follow ZeroHook's core principles:
-- **Never delete or edit third-party files:** blocks use Windows file permissions (Deny Read & Execute), registry values, service start types, scheduled task states, or moving startup shortcuts to `%ProgramData%\ZeroHook_StartupBackup`.
+- **Never delete or edit third-party files:** blocks use Windows file permissions (Deny Read & Execute), registry values, service start types, scheduled task states, or moving startup shortcuts to `%ProgramData%\ZeroHook\StartupBackup`.
 - **100% reversible:** every new block or opt-in tweak must record its prior state in the undo record and restore cleanly via **Restore Selected**, **Restore Everything**, or unticking the option. Never change items that were already off before ZeroHook saw them.
 - **No background daemon or polling timer:** ZeroHook has no tray icon, no resident service, and no periodic timer tasks. Auto-Run runs once after sign-in and exits; `ZeroHook_LauncherReapply` is event-triggered on launcher start and exits.
 - **Never touch:** Windows Game Mode's global switch, anti-cheat drivers or services, Windows controller services (`XboxGipSvc`, `GameInputSvc`), or hardware fan/pump controllers unless explicitly opt-in and clearly documented.
@@ -27,7 +27,7 @@ By submitting a pull request, you confirm that you wrote the change or have the 
 
 ## Building Locally
 
-All of ZeroHook's logic lives in `ZeroHook.ps1`, and `ZeroHook.exe` embeds it inside the small native x64 C# launcher in `launcher/ZeroHookLauncher.cs`.
+All of ZeroHook's logic lives in `ZeroHook.ps1`, and `ZeroHook.exe` embeds it inside the small native x64 C# launcher (`launcher/ZeroHookLauncher.cs`) alongside pre-compiled Win32 helpers (`launcher/ZeroHookNative.cs`).
 
 To run the script directly (PowerShell 5.1 as Administrator):
 ```powershell

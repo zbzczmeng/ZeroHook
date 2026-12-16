@@ -22,6 +22,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -53,7 +54,52 @@ namespace ZeroHook
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern bool SetDefaultDllDirectories(uint directoryFlags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern bool SetSearchPathMode(uint flags);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern bool SetDllDirectory(string lpPathName);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(
+            string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes,
+            uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BY_HANDLE_FILE_INFORMATION
+        {
+            public uint dwFileAttributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME ftCreationTime;
+            public System.Runtime.InteropServices.ComTypes.FILETIME ftLastAccessTime;
+            public System.Runtime.InteropServices.ComTypes.FILETIME ftLastWriteTime;
+            public uint dwVolumeSerialNumber;
+            public uint nFileSizeHigh;
+            public uint nFileSizeLow;
+            public uint nNumberOfLinks;
+            public uint nFileIndexHigh;
+            public uint nFileIndexLow;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle hFile, StringBuilder lpszFilePath, uint cchFilePath, uint dwFlags);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern uint GetFileAttributesW(string lpFileName);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern uint GetLongPathNameW(string lpszShortPath, StringBuilder lpszLongPath, uint cchBuffer);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void StartSplashSafe()
@@ -77,59 +123,99 @@ namespace ZeroHook
                 System.Windows.MessageBoxImage.Error);
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int RunEmbeddedScript(Dictionary<string, object> parsedArgs, string logDataDir, bool headless)
+        {
+            string scriptText = Properties.Resources.MainScript;
+            Properties.Resources.ResourceManager.ReleaseAllResources();
+            if (string.IsNullOrEmpty(scriptText))
+            {
+                if (!headless) CloseSplashSafe();
+                ReportFatal(UseSimplifiedChinese() ? "ZeroHook \u65e0\u6cd5\u52a0\u8f7d\u811a\u672c\u8d44\u6e90\u3002" : "ZeroHook could not load its script resource.", headless);
+                return 1;
+            }
+
+            var host = new ZeroHookHost();
+            InitialSessionState iss = InitialSessionState.CreateDefault2();
+            using (Runspace runspace = RunspaceFactory.CreateRunspace(host, iss))
+            {
+                runspace.ApartmentState = ApartmentState.STA;
+                runspace.ThreadOptions = PSThreadOptions.UseCurrentThread;
+                runspace.Open();
+
+                using (PowerShell ps = PowerShell.Create())
+                {
+                    ps.Runspace = runspace;
+                    ps.AddScript(scriptText, false);
+                    scriptText = null;
+                    BindArguments(ps, parsedArgs);
+                    ps.Invoke();
+
+                    if (ps.HadErrors && (!host.ExitRequested || host.ExitCode != 0) && ps.Streams.Error.Count > 0)
+                    {
+                        var sb = new StringBuilder();
+                        foreach (ErrorRecord err in ps.Streams.Error)
+                        {
+                            sb.AppendLine(err.ToString());
+                        }
+                        WriteHostErrorLog(sb.ToString(), logDataDir, headless);
+                    }
+                }
+            }
+            return host.ExitCode;
+        }
+
         [STAThread]
         private static int Main(string[] args)
         {
             HardenProcessEnvironment();
             Dictionary<string, object> parsedArgs = ParseArguments(args);
             bool headless = IsHeadlessArgs(parsedArgs);
+            string logDataDir = null;
+            object ddObj;
+            if (headless && parsedArgs.TryGetValue("DataDir", out ddObj) && ddObj is string)
+            {
+                logDataDir = (string)ddObj;
+            }
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs ueArgs)
+            {
+                try
+                {
+                    object eo = ueArgs != null ? ueArgs.ExceptionObject : null;
+                    string msg = eo != null ? eo.ToString() : "Unhandled background thread exception.";
+                    WriteHostErrorLog("UNHANDLED BACKGROUND EXCEPTION: " + msg, logDataDir, headless);
+                }
+                catch { }
+            };
+            // Defense-in-depth note: warn in launcher error log if an unexpected sibling .exe.config sits beside ZeroHook.exe
+            try
+            {
+                string exeLoc = typeof(Program).Assembly.Location;
+                if (!string.IsNullOrEmpty(exeLoc))
+                {
+                    string cfgPath = exeLoc + ".config";
+                    if (File.Exists(cfgPath))
+                    {
+                        WriteHostErrorLog("SECURITY WARNING: Unexpected configuration file detected beside executable: " + cfgPath, logDataDir, headless);
+                    }
+                }
+            }
+            catch { }
             if (!headless)
             {
+                // Pre-cache the small 26 KB icon before splash and MainScript load so ResourceManager
+                // can release its 9.5 MB MainScript LOH string immediately without re-hydrating later.
+                Properties.Resources.PreloadAppIcon();
                 StartSplashSafe();
             }
             try
             {
-                string scriptText = Properties.Resources.MainScript;
-                if (string.IsNullOrEmpty(scriptText))
-                {
-                    if (!headless) CloseSplashSafe();
-                    ReportFatal(UseSimplifiedChinese() ? "ZeroHook \u65e0\u6cd5\u52a0\u8f7d\u811a\u672c\u8d44\u6e90\u3002" : "ZeroHook could not load its script resource.", headless);
-                    return 1;
-                }
-
-                var host = new ZeroHookHost();
-                InitialSessionState iss = InitialSessionState.CreateDefault2();
-                using (Runspace runspace = RunspaceFactory.CreateRunspace(host, iss))
-                {
-                    runspace.ApartmentState = ApartmentState.STA;
-                    runspace.ThreadOptions = PSThreadOptions.UseCurrentThread;
-                    runspace.Open();
-
-                    using (PowerShell ps = PowerShell.Create())
-                    {
-                        ps.Runspace = runspace;
-                        ps.AddScript(scriptText, false);
-                        BindArguments(ps, parsedArgs);
-                        ps.Invoke();
-
-                        if (ps.HadErrors && !host.ExitRequested && ps.Streams.Error.Count > 0)
-                        {
-                            var sb = new StringBuilder();
-                            foreach (ErrorRecord err in ps.Streams.Error)
-                            {
-                                sb.AppendLine(err.ToString());
-                            }
-                            WriteHostErrorLog(sb.ToString());
-                        }
-                    }
-                }
-
-                return host.ExitCode;
+                return RunEmbeddedScript(parsedArgs, logDataDir, headless);
             }
             catch (Exception ex)
             {
                 if (!headless) CloseSplashSafe();
-                WriteHostErrorLog(ex.ToString());
+                WriteHostErrorLog(ex.ToString(), logDataDir, headless);
                 ReportFatal((UseSimplifiedChinese() ? "ZeroHook \u542f\u52a8\u5931\u8d25\uff1a" : "ZeroHook failed to start: ") + ex.Message, headless);
                 return 1;
             }
@@ -246,8 +332,36 @@ namespace ZeroHook
 
         private static void HardenProcessEnvironment()
         {
-            // Remove the current working directory from Win32 native DLL search order.
-            try { SetDllDirectory(string.Empty); } catch { }
+            // Lock Win32 default DLL search path strictly to System32 (removes both CWD and application dir from
+            // unqualified LoadLibrary/PInvoke searches inside hosted PowerShell / Windows / driver DLLs).
+            // Fall back to SetDllDirectory("") only if SetDefaultDllDirectories is unavailable.
+            try
+            {
+                const uint LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x00000800u;
+                if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32))
+                {
+                    SetDllDirectory(string.Empty);
+                }
+            }
+            catch
+            {
+                try { SetDllDirectory(string.Empty); } catch { }
+            }
+            try
+            {
+                // BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE | BASE_SEARCH_PATH_PERMANENT
+                SetSearchPathMode(0x00008001u);
+            }
+            catch { }
+            // Move working directory away from portable launch folders (e.g., Downloads) so child processes don't inherit it.
+            try
+            {
+                if (!string.IsNullOrEmpty(Environment.SystemDirectory) && Directory.Exists(Environment.SystemDirectory))
+                {
+                    Environment.CurrentDirectory = Environment.SystemDirectory;
+                }
+            }
+            catch { }
 
             // Restrict PowerShell 5.1 module auto-loading to trusted system module roots.
             try
@@ -269,13 +383,40 @@ namespace ZeroHook
             catch { }
         }
 
+        private static string ExpandLongPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return path;
+            try
+            {
+                var sb = new StringBuilder(1024);
+                uint len = GetLongPathNameW(path, sb, (uint)sb.Capacity);
+                if (len >= (uint)sb.Capacity && len <= 32768u)
+                {
+                    sb.Clear();
+                    sb.EnsureCapacity((int)len + 2);
+                    len = GetLongPathNameW(path, sb, (uint)sb.Capacity);
+                }
+                if (len > 0 && len < (uint)sb.Capacity) return sb.ToString();
+            }
+            catch { }
+            return path;
+        }
+
         private static bool IsReparsePoint(string path)
         {
             if (string.IsNullOrEmpty(path)) return false;
             try
             {
-                if (!File.Exists(path) && !Directory.Exists(path)) return false;
-                return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+                const uint INVALID_FILE_ATTRIBUTES = 0xFFFFFFFFu;
+                const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400u;
+                string full = Path.GetFullPath(path);
+                uint attrs = GetFileAttributesW(full);
+                if (attrs == INVALID_FILE_ATTRIBUTES)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    return !(err == 2 || err == 3); // fail closed on ERROR_ACCESS_DENIED etc.
+                }
+                return (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
             }
             catch
             {
@@ -283,24 +424,164 @@ namespace ZeroHook
             }
         }
 
-        private static void WriteHostErrorLog(string text)
+        private static bool HasReparsePointInChain(string path)
         {
             try
             {
-                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                if (string.IsNullOrEmpty(localAppData) || IsReparsePoint(localAppData)) return;
-                string rootDir = Path.Combine(localAppData, "ZeroHook");
-                if (IsReparsePoint(rootDir)) return;
-                string dir = Path.Combine(rootDir, "Logs");
-                if (IsReparsePoint(dir)) return;
-                Directory.CreateDirectory(dir);
-                if (IsReparsePoint(dir)) return;
-                string path = Path.Combine(dir, "zerohook-launcher-error.log");
-                if (IsReparsePoint(path)) return;
-                using (var sw = new StreamWriter(path, true, Encoding.UTF8))
+                if (string.IsNullOrEmpty(path)) return true;
+                string cur = Path.GetFullPath(path).TrimEnd('\\', '/');
+                while (!string.IsNullOrEmpty(cur))
                 {
-                    sw.WriteLine("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "]");
-                    sw.WriteLine(text);
+                    if (IsReparsePoint(cur)) return true;
+                    string parent = Path.GetDirectoryName(cur);
+                    if (string.IsNullOrEmpty(parent) || string.Equals(parent, cur, StringComparison.OrdinalIgnoreCase)) break;
+                    cur = parent;
+                }
+                return false;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        private static string MaskHostLogText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            string masked = text;
+            try
+            {
+                string prof = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (!string.IsNullOrEmpty(prof))
+                {
+                    masked = Regex.Replace(masked, Regex.Escape(prof) + @"(?![\w.-])", @"C:\Users\%USERNAME%", RegexOptions.IgnoreCase);
+                }
+                string user = Environment.UserName;
+                if (!string.IsNullOrEmpty(user) && user.Length >= 3 && !string.Equals(user, "SYSTEM", StringComparison.OrdinalIgnoreCase))
+                {
+                    masked = Regex.Replace(masked, @"(?<![\w%])" + Regex.Escape(user) + @"(?![\w%])", "%USERNAME%", RegexOptions.IgnoreCase);
+                }
+                masked = Regex.Replace(masked, @"([\\/]Users[\\/])(?!(?:%|(?:Public|Default(?:\s+User)?|All\s+Users)(?:[\\/"",\s]|$)))[^\\/:*?""<>|,\r\n]+(?=[\\/"",\s]|$)", "$1%OTHERUSER%", RegexOptions.IgnoreCase);
+                string comp = Environment.MachineName;
+                if (!string.IsNullOrEmpty(comp) && comp.Length >= 3)
+                {
+                    masked = Regex.Replace(masked, @"(?<![\w%])" + Regex.Escape(comp) + @"(?![\w%])", "%COMPUTERNAME%", RegexOptions.IgnoreCase);
+                }
+            }
+            catch
+            {
+            }
+            return masked;
+        }
+
+        private static string StripExtendedPrefix(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return string.Empty;
+            if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + path.Substring(8);
+            if (path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path.Substring(4);
+            return path;
+        }
+
+        private static bool IsStrictLocalDrivePath(string p)
+        {
+            return !string.IsNullOrEmpty(p) && p.Length >= 3 &&
+                   ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) &&
+                   p[1] == ':' && p[2] == '\\' && !p.StartsWith(@"\\", StringComparison.Ordinal);
+        }
+
+        private static void WriteHostErrorLog(string text, string dataDir, bool allowDataDir)
+        {
+            try
+            {
+                string rootDir = null;
+                if (allowDataDir && !string.IsNullOrEmpty(dataDir))
+                {
+                    string normData = dataDir.Trim().Trim('"').TrimEnd('\\', '/');
+                    if (IsStrictLocalDrivePath(normData))
+                    {
+                        string fullData = Path.GetFullPath(normData).TrimEnd('\\', '/');
+                        string leaf = Path.GetFileName(fullData);
+                        if (IsStrictLocalDrivePath(fullData) &&
+                            string.Equals(leaf, "ZeroHook", StringComparison.OrdinalIgnoreCase) &&
+                            Directory.Exists(fullData) &&
+                            !HasReparsePointInChain(fullData))
+                        {
+                            rootDir = fullData;
+                        }
+                    }
+                }
+                if (string.IsNullOrEmpty(rootDir))
+                {
+                    string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    if (string.IsNullOrEmpty(localAppData) || !IsStrictLocalDrivePath(localAppData) || HasReparsePointInChain(localAppData)) return;
+                    rootDir = Path.GetFullPath(Path.Combine(localAppData, "ZeroHook")).TrimEnd('\\', '/');
+                    if (IsReparsePoint(rootDir)) return;
+                }
+                string dir = Path.Combine(rootDir, "Logs");
+                if (HasReparsePointInChain(dir)) return;
+                Directory.CreateDirectory(dir);
+                if (HasReparsePointInChain(dir)) return;
+                string dirLong = ExpandLongPath(Path.GetFullPath(dir));
+                string path = Path.GetFullPath(Path.Combine(dirLong, "zerohook-launcher-error.log"));
+
+                // Open via CreateFileW with FILE_FLAG_OPEN_REPARSE_POINT and verify handle attributes & final path
+                // to eliminate check-then-open symlink/junction TOCTOU races.
+                const uint GENERIC_READ = 0x80000000u;
+                const uint GENERIC_WRITE = 0x40000000u;
+                const uint FILE_SHARE_READ = 0x00000001u;
+                const uint OPEN_ALWAYS = 4u;
+                const uint FILE_ATTRIBUTE_NORMAL = 0x00000080u;
+                const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400u;
+                const uint FILE_ATTRIBUTE_DIRECTORY = 0x00000010u;
+                const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000u;
+
+                using (var h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, IntPtr.Zero, OPEN_ALWAYS,
+                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero))
+                {
+                    if (h == null || h.IsInvalid) return;
+                    BY_HANDLE_FILE_INFORMATION fi;
+                    if (!GetFileInformationByHandle(h, out fi)) return;
+                    if ((fi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 || fi.nNumberOfLinks > 1u) return;
+                    var finalBuf = new StringBuilder(1024);
+                    uint flen = GetFinalPathNameByHandleW(h, finalBuf, (uint)finalBuf.Capacity, 0u);
+                    if (flen == 0 || flen >= finalBuf.Capacity) return;
+                    string resolved = StripExtendedPrefix(finalBuf.ToString());
+                    if (!string.Equals(resolved, path, StringComparison.OrdinalIgnoreCase)) return;
+
+                    using (var fs = new FileStream(h, FileAccess.ReadWrite, 4096, false))
+                    {
+                        // Keep launcher error log bounded (read only the last 64 KB when over 256 KB; keep last 200 lines)
+                        if (fs.Length > 262144)
+                        {
+                            int tailBytes = (int)Math.Min(fs.Length, 65536L);
+                            byte[] buf = new byte[tailBytes];
+                            fs.Seek(-tailBytes, SeekOrigin.End);
+                            int got = fs.Read(buf, 0, tailBytes);
+                            string tailStr = Encoding.UTF8.GetString(buf, 0, got);
+                            string[] lines = tailStr.Replace("\r\n", "\n").Split('\n');
+                            int skip = lines.Length > 200 ? lines.Length - 200 : 1; // drop possible partial first line
+                            if (skip < 0) skip = 0;
+                            var kept = new StringBuilder();
+                            for (int i = skip; i < lines.Length; i++)
+                            {
+                                if (i == lines.Length - 1 && lines[i].Length == 0) continue;
+                                kept.Append(lines[i]).Append("\r\n");
+                            }
+                            byte[] outBytes = new UTF8Encoding(false).GetBytes(kept.ToString());
+                            fs.Seek(0, SeekOrigin.Begin);
+                            fs.Write(outBytes, 0, outBytes.Length);
+                            fs.SetLength(outBytes.Length);
+                        }
+                        else
+                        {
+                            fs.Seek(0, SeekOrigin.End);
+                        }
+                        string safeText = MaskHostLogText(text);
+                        string entry = "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "]\r\n" + safeText + "\r\n";
+                        byte[] entryBytes = new UTF8Encoding(false).GetBytes(entry);
+                        fs.Write(entryBytes, 0, entryBytes.Length);
+                        fs.Flush();
+                    }
                 }
             }
             catch
@@ -351,9 +632,24 @@ namespace ZeroHook
                 get { return ResourceManager.GetString("MainScript", CultureInfo.InvariantCulture); }
             }
 
+            private static byte[] _cachedAppIcon;
+            private static bool _appIconLoaded;
+
+            internal static void PreloadAppIcon()
+            {
+                if (_appIconLoaded) return;
+                try { _cachedAppIcon = ResourceManager.GetObject("AppIcon", CultureInfo.InvariantCulture) as byte[]; }
+                catch { _cachedAppIcon = null; }
+                _appIconLoaded = true;
+            }
+
             internal static byte[] AppIcon
             {
-                get { return ResourceManager.GetObject("AppIcon", CultureInfo.InvariantCulture) as byte[]; }
+                get
+                {
+                    if (!_appIconLoaded) PreloadAppIcon();
+                    return _cachedAppIcon;
+                }
             }
         }
     }
@@ -465,14 +761,14 @@ namespace ZeroHook
                 lock (_sync) { if (_closed) return; }
 
                 string versionText = state as string;
-                var bgBrush = FrozenBrush(0x18, 0x18, 0x1B);
-                var borderBrush = FrozenBrush(0x3F, 0x3F, 0x46);
+                var bgBrush = FrozenBrush(0x00, 0x00, 0x00);
+                var borderBrush = FrozenBrush(0x3D, 0x3D, 0x4C);
                 var greenAccent = FrozenBrush(0x16, 0xA3, 0x4A);
-                var barTrack = FrozenBrush(0x27, 0x27, 0x2A);
+                var barTrack = FrozenBrush(0x17, 0x17, 0x1F);
                 var barFill = FrozenBrush(0x22, 0xC5, 0x5E);
                 var textPrimary = FrozenBrush(0xFF, 0xFF, 0xFF);
-                var textMuted = FrozenBrush(0xA1, 0xA1, 0xAA);
-                var textVersion = FrozenBrush(0x71, 0x71, 0x7A);
+                var textMuted = FrozenBrush(0xB4, 0xB4, 0xC2);
+                var textVersion = FrozenBrush(0xA1, 0xA1, 0xB0);
                 var uiFont = new FontFamily("Segoe UI");
 
                 var root = new Grid();
@@ -575,29 +871,49 @@ namespace ZeroHook
                     Content = outer
                 };
 
-                Dispatcher disp = Dispatcher.CurrentDispatcher;
-                var safetyTimer = new DispatcherTimer(DispatcherPriority.Normal, disp);
-                safetyTimer.Interval = TimeSpan.FromSeconds(20);
-                safetyTimer.Tick += delegate
+                Dispatcher disp = null;
+                try
                 {
-                    safetyTimer.Stop();
-                    Close();
-                };
-                win.Closed += delegate
-                {
-                    safetyTimer.Stop();
-                };
+                    disp = Dispatcher.CurrentDispatcher;
+                    var safetyTimer = new DispatcherTimer(DispatcherPriority.Normal, disp);
+                    safetyTimer.Interval = TimeSpan.FromSeconds(20);
+                    safetyTimer.Tick += delegate
+                    {
+                        safetyTimer.Stop();
+                        Close();
+                    };
+                    win.Closed += delegate
+                    {
+                        safetyTimer.Stop();
+                        lock (_sync)
+                        {
+                            if (_window == win) _window = null;
+                            if (_dispatcher == disp) _dispatcher = null;
+                        }
+                        try { if (!disp.HasShutdownStarted) disp.InvokeShutdown(); } catch { }
+                    };
 
-                lock (_sync)
-                {
-                    if (_closed) return;
-                    _dispatcher = disp;
-                    _window = win;
+                    lock (_sync)
+                    {
+                        if (_closed) return;
+                        _dispatcher = disp;
+                        _window = win;
+                    }
+
+                    safetyTimer.Start();
+                    win.Show();
+                    if (!disp.HasShutdownStarted)
+                    {
+                        Dispatcher.Run();
+                    }
                 }
-
-                safetyTimer.Start();
-                win.Show();
-                Dispatcher.Run();
+                finally
+                {
+                    if (disp != null && !disp.HasShutdownStarted)
+                    {
+                        try { disp.InvokeShutdown(); } catch { }
+                    }
+                }
             }
             catch
             {

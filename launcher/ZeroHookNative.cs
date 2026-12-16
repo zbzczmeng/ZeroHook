@@ -20,6 +20,8 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
@@ -72,15 +74,17 @@ namespace ZeroHook {
                     StringBuilder sb = new StringBuilder(1024);
                     uint len = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
                     if (len == 0) return path;
-                    if (len >= sb.Capacity) {
+                    if (len >= (uint)sb.Capacity) {
+                        if (len > 32768u) return path;
+                        sb.Clear();
                         sb.EnsureCapacity((int)len + 2);
                         len = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
-                        if (len == 0) return path;
+                        if (len == 0 || len >= (uint)sb.Capacity) return path;
                     }
                     string resolved = sb.ToString();
                     if (resolved.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) {
                         resolved = @"\\" + resolved.Substring(8);
-                    } else if (resolved.StartsWith(@"\\?\")) {
+                    } else if (resolved.StartsWith(@"\\?\", StringComparison.Ordinal)) {
                         resolved = resolved.Substring(4);
                     }
                     return string.IsNullOrWhiteSpace(resolved) ? path : resolved;
@@ -112,7 +116,7 @@ namespace ZeroHook {
     }
     public static class LocalMachinePolicy {
         public static void ApplyDword(string subKey, string name, int value, bool deleteValue) {
-            if (String.IsNullOrWhiteSpace(subKey) || !subKey.StartsWith("SOFTWARE\\Policies\\", StringComparison.OrdinalIgnoreCase) || subKey.Contains(".."))
+            if (String.IsNullOrWhiteSpace(subKey) || !subKey.StartsWith("SOFTWARE\\Policies\\", StringComparison.OrdinalIgnoreCase) || subKey.Contains("..") || subKey.IndexOf('\0') >= 0)
                 throw new ArgumentException("Local machine policy requires a SOFTWARE\\Policies subkey.");
             if (String.IsNullOrWhiteSpace(name) || name.IndexOf('\0') >= 0)
                 throw new ArgumentException("Invalid policy value name.");
@@ -133,6 +137,7 @@ namespace ZeroHook {
                             }
                         } else {
                             using (RegistryKey key = root.CreateSubKey(subKey)) {
+                                if (key == null) throw new System.IO.IOException("Failed to create local GPO registry subkey.");
                                 key.SetValue(name, value, RegistryValueKind.DWord);
                             }
                         }
@@ -145,10 +150,11 @@ namespace ZeroHook {
                     try { if (policy != null) Marshal.FinalReleaseComObject(policy); } catch { }
                 }
             });
+            worker.IsBackground = true;
             worker.SetApartmentState(ApartmentState.STA);
             worker.Start();
             worker.Join();
-            if (failure != null) throw failure;
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         }
     }
 }
@@ -174,6 +180,11 @@ namespace ZeroHook {
             int on = 1;
             int hr = DwmSetWindowAttribute(hwnd, 20, ref on, 4);
             if (hr != 0) hr = DwmSetWindowAttribute(hwnd, 19, ref on, 4);
+            // Windows 11 22H2+: match title bar to true OLED black (#000000) and frame to #2D2D3A (COLORREF 0x00BBGGRR)
+            int caption = 0x00000000;
+            DwmSetWindowAttribute(hwnd, 35, ref caption, 4);
+            int border = 0x003A2D2D;
+            DwmSetWindowAttribute(hwnd, 34, ref border, 4);
             return hr;
         }
     }
@@ -183,6 +194,7 @@ namespace ZeroHook {
         [DllImport("powrprof.dll")] private static extern int PowerRegisterForEffectivePowerModeNotifications(uint version, ModeCallback callback, IntPtr context, out IntPtr handle);
         [DllImport("powrprof.dll")] private static extern int PowerUnregisterFromEffectivePowerModeNotifications(IntPtr handle);
         // Kept in a static field so the callback isn't collected while Windows still calls it
+        private static readonly object sync = new object();
         private static readonly ModeCallback Keep = OnModeChanged;
         private static volatile int mode = -1;
         private static IntPtr handle = IntPtr.Zero;
@@ -190,19 +202,23 @@ namespace ZeroHook {
         // -1 until Windows has reported once
         public static int Mode { get { return mode; } }
         public static int Start() {
-            if (handle != IntPtr.Zero) return 0;
-            // 2 = EFFECTIVE_POWER_MODE_V2, the version that also reports Game Mode
-            IntPtr h = IntPtr.Zero;
-            int hr = PowerRegisterForEffectivePowerModeNotifications(2, Keep, IntPtr.Zero, out h);
-            if (hr == 0) handle = h;
-            return hr;
+            lock (sync) {
+                if (handle != IntPtr.Zero) return 0;
+                // 2 = EFFECTIVE_POWER_MODE_V2, the version that also reports Game Mode
+                IntPtr h = IntPtr.Zero;
+                int hr = PowerRegisterForEffectivePowerModeNotifications(2, Keep, IntPtr.Zero, out h);
+                if (hr == 0) handle = h;
+                return hr;
+            }
         }
         public static void Stop() {
-            if (handle != IntPtr.Zero) {
-                PowerUnregisterFromEffectivePowerModeNotifications(handle);
-                handle = IntPtr.Zero;
+            lock (sync) {
+                if (handle != IntPtr.Zero) {
+                    PowerUnregisterFromEffectivePowerModeNotifications(handle);
+                    handle = IntPtr.Zero;
+                }
+                mode = -1;
             }
-            mode = -1;
         }
     }
 
@@ -226,9 +242,13 @@ namespace ZeroHook {
         const uint TH32CS_SNAPMODULE = 0x00000008;
         const uint TH32CS_SNAPMODULE32 = 0x00000010;
         const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        const uint PROCESS_VM_READ = 0x0010;
+        const uint LIST_MODULES_ALL = 0x03;
         const int ERROR_BAD_LENGTH = 24;
+        const int ERROR_PARTIAL_COPY = 299;
         static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr(-1);
-        static Dictionary<string, string> driveMap;
+        static volatile Dictionary<string, string> driveMap;
+        static readonly string cachedSystemRoot = (Environment.GetEnvironmentVariable("SystemRoot") ?? @"C:\Windows").TrimEnd('\\');
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct MODULEENTRY32W {
@@ -262,8 +282,12 @@ namespace ZeroHook {
         static extern uint GetPriorityClass(IntPtr hProcess);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetProcessInformation(IntPtr hProcess, int ProcessInformationClass, ref PROCESS_POWER_THROTTLING_STATE ProcessInformation, uint ProcessInformationSize);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool K32EnumProcessModulesEx(IntPtr hProcess, [Out] IntPtr[] lphModule, uint cb, out uint lpcbNeeded, uint dwFilterFlag);
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern uint K32GetModuleFileNameExW(IntPtr hProcess, IntPtr hModule, StringBuilder lpFilename, uint nSize);
         [DllImport("ntdll.dll")]
-        static extern int NtQueryTimerResolution(out uint min, out uint max, out uint cur);
+        static extern int NtQueryTimerResolution(out uint max, out uint min, out uint cur);
 
         [StructLayout(LayoutKind.Sequential)]
         struct PROCESS_POWER_THROTTLING_STATE {
@@ -276,8 +300,8 @@ namespace ZeroHook {
             ProcessRuntimeHealth res = new ProcessRuntimeHealth();
             res.PriorityName = "Unknown";
             try {
-                uint tMin, tMax, tCur;
-                if (NtQueryTimerResolution(out tMin, out tMax, out tCur) == 0 && tCur > 0) {
+                uint tMax, tMin, tCur;
+                if (NtQueryTimerResolution(out tMax, out tMin, out tCur) == 0 && tCur > 0) {
                     res.TimerReadable = true;
                     res.TimerResMs = tCur / 10000.0;
                     res.TimerMinMs = tMin / 10000.0;
@@ -316,18 +340,67 @@ namespace ZeroHook {
             return res;
         }
 
+        static List<ModuleEntry> GetModulesViaEnumEx(int pid) {
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, false, (uint)pid);
+            if (h == IntPtr.Zero) return null;
+            try {
+                uint needed = 0;
+                IntPtr[] mods = new IntPtr[256];
+                for (int attempt = 0; attempt < 4; attempt++) {
+                    if (K32EnumProcessModulesEx(h, mods, (uint)(mods.Length * IntPtr.Size), out needed, LIST_MODULES_ALL)) {
+                        int count = (int)(needed / (uint)IntPtr.Size);
+                        if (count <= mods.Length) {
+                            List<ModuleEntry> list = new List<ModuleEntry>(count);
+                            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            StringBuilder sb = new StringBuilder(1024);
+                            for (int i = 0; i < count; i++) {
+                                sb.Clear();
+                                uint n = K32GetModuleFileNameExW(h, mods[i], sb, (uint)sb.Capacity);
+                                if (n == 0) continue;
+                                string path = sb.ToString();
+                                if (seen.Add(path)) {
+                                    ModuleEntry m = new ModuleEntry();
+                                    m.Path = path;
+                                    int sl = path.LastIndexOf('\\');
+                                    m.Name = (sl >= 0 && sl + 1 < path.Length) ? path.Substring(sl + 1) : path;
+                                    list.Add(m);
+                                }
+                            }
+                            return list.Count > 0 ? list : null;
+                        }
+                        if (count > 8192) count = 8192;
+                        mods = new IntPtr[count + 64];
+                        continue;
+                    }
+                    int e = Marshal.GetLastWin32Error();
+                    if (e != ERROR_PARTIAL_COPY && e != ERROR_BAD_LENGTH) return null;
+                    System.Threading.Thread.Sleep(25);
+                }
+                return null;
+            } finally {
+                CloseHandle(h);
+            }
+        }
+
         public static List<ModuleEntry> GetModules(int pid) {
+            if (pid <= 0) throw new ArgumentOutOfRangeException("pid");
             IntPtr snap = INVALID_HANDLE_VALUE;
             int err = 0;
-            // ERROR_BAD_LENGTH means the module list changed while it was being read; try again
-            for (int i = 0; i < 5; i++) {
+            // ERROR_BAD_LENGTH (24) / ERROR_PARTIAL_COPY (299): module list or WOW64 loader is changing; retry
+            for (int i = 0; i < 8; i++) {
                 snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, (uint)pid);
                 if (snap != INVALID_HANDLE_VALUE) break;
                 err = Marshal.GetLastWin32Error();
-                if (err != ERROR_BAD_LENGTH) break;
+                if (err != ERROR_BAD_LENGTH && err != ERROR_PARTIAL_COPY) break;
                 System.Threading.Thread.Sleep(25);
             }
-            if (snap == INVALID_HANDLE_VALUE) throw new Win32Exception(err);
+            if (snap == INVALID_HANDLE_VALUE) {
+                if (err == ERROR_BAD_LENGTH || err == ERROR_PARTIAL_COPY) {
+                    List<ModuleEntry> exList = GetModulesViaEnumEx(pid);
+                    if (exList != null && exList.Count > 0) return exList;
+                }
+                throw new Win32Exception(err);
+            }
 
             List<ModuleEntry> list = new List<ModuleEntry>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -353,6 +426,7 @@ namespace ZeroHook {
 
         // 32 = 32-bit process on 64-bit Windows, 64 = 64-bit process, 0 = could not tell
         public static int GetBitness(int pid) {
+            if (pid <= 0) return 0;
             if (!Environment.Is64BitOperatingSystem) return 32;
             IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
             if (h == IntPtr.Zero) return 0;
@@ -367,10 +441,15 @@ namespace ZeroHook {
 
         public static void RefreshDriveMap() {
             Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            StringBuilder sb = new StringBuilder(1024);
             foreach (string drive in Environment.GetLogicalDrives()) {
                 string letter = drive.Substring(0, 2);
-                StringBuilder sb = new StringBuilder(1024);
-                if (QueryDosDeviceW(letter, sb, (uint)sb.Capacity) > 0) map[sb.ToString()] = letter;
+                sb.Clear();
+                if (QueryDosDeviceW(letter, sb, (uint)sb.Capacity) > 0) {
+                    string dev = sb.ToString();
+                    if (!dev.EndsWith(@"\", StringComparison.Ordinal)) dev += @"\";
+                    map[dev] = letter + @"\";
+                }
             }
             driveMap = map;
         }
@@ -378,13 +457,18 @@ namespace ZeroHook {
         // Kernel events report \Device\HarddiskVolume3\... paths; turn them into C:\... paths
         public static string DevicePathToDosPath(string devicePath) {
             if (string.IsNullOrEmpty(devicePath)) return devicePath;
+            if (devicePath.StartsWith(@"\??\", StringComparison.Ordinal)) {
+                devicePath = devicePath.Substring(4);
+            }
             if (devicePath.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase)) {
-                return Environment.GetEnvironmentVariable("SystemRoot") + devicePath.Substring(11);
+                return cachedSystemRoot + devicePath.Substring(11);
             }
             if (!devicePath.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase)) return devicePath;
-            if (driveMap == null) RefreshDriveMap();
-            foreach (KeyValuePair<string, string> kv in driveMap) {
-                if (devicePath.StartsWith(kv.Key + @"\", StringComparison.OrdinalIgnoreCase)) {
+            Dictionary<string, string> map = driveMap;
+            if (map == null) { RefreshDriveMap(); map = driveMap; }
+            if (map == null) return devicePath;
+            foreach (KeyValuePair<string, string> kv in map) {
+                if (devicePath.StartsWith(kv.Key, StringComparison.OrdinalIgnoreCase)) {
                     return kv.Value + devicePath.Substring(kv.Key.Length);
                 }
             }
@@ -434,9 +518,22 @@ namespace ZeroHook {
             return is32 ? (long)BitConverter.ToUInt32(b, 0) : BitConverter.ToInt64(b, 0);
         }
 
+        static byte[] ReadPartial(IntPtr h, long address, int size, out int gotBytes) {
+            gotBytes = 0;
+            if (address == 0 || size <= 0) return null;
+            byte[] buffer = new byte[size];
+            IntPtr read;
+            bool ok = ReadProcessMemory(h, new IntPtr(address), buffer, new IntPtr(size), out read);
+            long got = read.ToInt64();
+            if (!ok && got <= 0) return null;
+            if (got <= 0 || got > size) return null;
+            gotBytes = (int)got;
+            return buffer;
+        }
+
         // "NAME=value" strings, or null when the process cannot be opened or read
         public static string[] GetEnvironment(int pid) {
-            if (IntPtr.Size != 8) return null;
+            if (pid <= 0 || IntPtr.Size != 8) return null;
             IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, false, (uint)pid);
             if (h == IntPtr.Zero) return null;
             try {
@@ -459,17 +556,23 @@ namespace ZeroHook {
                 long size = ReadPointer(h, parameters + (is32 ? 0x290 : 0x3F0), is32);
                 if (env == 0) return null;
                 if (size <= 0 || size > MaxEnvBytes) size = 32 * 1024;
-                byte[] block = Read(h, env, (int)size);
+                int gotBytes = 0;
+                byte[] block = ReadPartial(h, env, (int)size, out gotBytes);
                 // If the size field was not usable, the read can run past the block: retry smaller
-                while (block == null && size > 4096) {
+                while (block == null && size > 512) {
                     size /= 2;
-                    block = Read(h, env, (int)size);
+                    block = ReadPartial(h, env, (int)size, out gotBytes);
                 }
-                if (block == null) return null;
+                if (block == null || gotBytes < 2) return null;
+                int limit = gotBytes & ~1;
                 List<string> vars = new List<string>();
-                foreach (string part in Encoding.Unicode.GetString(block).Split('\0')) {
-                    if (part.Length == 0) break; // an empty string ends the block
-                    vars.Add(part);
+                int pos = 0;
+                while (pos < limit) {
+                    int start = pos;
+                    while (pos < limit && (block[pos] != 0 || block[pos + 1] != 0)) pos += 2;
+                    if (pos == start) break; // empty NUL-terminated string ends the block
+                    vars.Add(Encoding.Unicode.GetString(block, start, pos - start));
+                    pos += 2;
                 }
                 return vars.ToArray();
             } finally {
@@ -574,7 +677,7 @@ namespace ZeroHook {
                 SetString(store, 4, displayName);
                 store.Commit();
             } finally {
-                Marshal.ReleaseComObject(store);
+                if (store != null) Marshal.ReleaseComObject(store);
             }
         }
 
@@ -585,7 +688,7 @@ namespace ZeroHook {
                 SetString(store, 5, appId);
                 Marshal.ThrowExceptionForHR(store.Commit());
             } finally {
-                Marshal.ReleaseComObject(store);
+                if (store != null) Marshal.ReleaseComObject(store);
             }
         }
 
@@ -594,7 +697,7 @@ namespace ZeroHook {
             try {
                 return GetString(store, 5);
             } finally {
-                Marshal.ReleaseComObject(store);
+                if (store != null) Marshal.ReleaseComObject(store);
             }
         }
 
@@ -622,7 +725,7 @@ namespace ZeroHook {
             try {
                 return list.DeleteList(appId);
             } finally {
-                Marshal.ReleaseComObject(list);
+                if (list != null) Marshal.ReleaseComObject(list);
             }
         }
     }
@@ -741,6 +844,20 @@ namespace ZeroHook
         public string ControllerCompatibleIds;  // ';'-joined
     }
 
+    public sealed class PciUsbPathInfo
+    {
+        public string PnpDeviceId;
+        public int BusNumber;
+        public int PciDevice;
+        public int PciFunction;
+        public int PciHopCount;
+        public string RootPortPnpId;
+        public int RootPortBus;
+        public int RootPortDevice;
+        public int RootPortFunction;
+        public string[] AncestorIds;
+    }
+
     public sealed class CoreParkingAcInfo
     {
         public bool Ok;
@@ -770,6 +887,31 @@ namespace ZeroHook
         public bool ActiveOnPrimary;
         public int NvVrrMode;
         public bool IsTrueGsync;
+    }
+
+    public sealed class ProblemDeviceInfo
+    {
+        public string Name;
+        public string DeviceID;
+        public int ConfigManagerErrorCode;
+        public string Service;
+        public string PNPClass;
+    }
+
+    public sealed class PciInterruptSnapshot
+    {
+        public string[] PresentIds;
+        public string[] ProblemIds;
+        public PciIntSupportInfo[] Support;
+        public PciUsbPathInfo[] UsbPaths;
+    }
+
+    public sealed class HidDeviceInfo
+    {
+        public string Name;
+        public string DeviceID;
+        public string[] HardwareID;
+        public string[] CompatibleID;
     }
 
     public static class DisplayRefreshNative
@@ -1098,17 +1240,23 @@ namespace ZeroHook
             D3DKMT_ENUMADAPTERS2 ea = new D3DKMT_ENUMADAPTERS2();
             if (D3DKMTEnumAdapters2(ref ea) != 0 || ea.NumAdapters == 0) return list.ToArray();
             if (ea.NumAdapters > 128) ea.NumAdapters = 128;
+            uint allocAdapters = ea.NumAdapters;
             int sz = Marshal.SizeOf(typeof(D3DKMT_ADAPTERINFO));
-            ea.pAdapters = Marshal.AllocHGlobal(sz * (int)ea.NumAdapters);
+            ea.pAdapters = Marshal.AllocHGlobal(sz * (int)allocAdapters);
             try
             {
                 if (D3DKMTEnumAdapters2(ref ea) != 0) return list.ToArray();
+                uint count = ea.NumAdapters <= allocAdapters ? ea.NumAdapters : allocAdapters;
                 int regSz = Marshal.SizeOf(typeof(D3DKMT_ADAPTERREGISTRYINFO));
-                IntPtr p4 = Marshal.AllocHGlobal(4);
-                IntPtr pReg = Marshal.AllocHGlobal(regSz);
+                byte[] zeroReg = new byte[regSz];
+                IntPtr p4 = IntPtr.Zero;
+                IntPtr pReg = IntPtr.Zero;
+                uint closedCount = 0;
                 try
                 {
-                    for (uint i = 0; i < ea.NumAdapters; i++)
+                    p4 = Marshal.AllocHGlobal(4);
+                    pReg = Marshal.AllocHGlobal(regSz);
+                    for (uint i = 0; i < count; i++)
                     {
                         D3DKMT_ADAPTERINFO ai = (D3DKMT_ADAPTERINFO)Marshal.PtrToStructure(IntPtr.Add(ea.pAdapters, (int)i * sz), typeof(D3DKMT_ADAPTERINFO));
                         try
@@ -1123,6 +1271,7 @@ namespace ZeroHook
                             }
 
                             string name = "";
+                            Marshal.Copy(zeroReg, 0, pReg, regSz);
                             D3DKMT_QUERYADAPTERINFO qReg = new D3DKMT_QUERYADAPTERINFO { hAdapter = ai.hAdapter, Type = 8, pPrivateDriverData = pReg, PrivateDriverDataSize = (uint)regSz };
                             if (D3DKMTQueryAdapterInfo(ref qReg) == 0)
                             {
@@ -1146,6 +1295,7 @@ namespace ZeroHook
                         }
                         finally
                         {
+                            closedCount = i + 1;
                             D3DKMT_CLOSEADAPTER cl = new D3DKMT_CLOSEADAPTER { hAdapter = ai.hAdapter };
                             D3DKMTCloseAdapter(ref cl);
                         }
@@ -1153,8 +1303,18 @@ namespace ZeroHook
                 }
                 finally
                 {
-                    Marshal.FreeHGlobal(p4);
-                    Marshal.FreeHGlobal(pReg);
+                    for (uint rem = closedCount; rem < count; rem++)
+                    {
+                        try
+                        {
+                            D3DKMT_ADAPTERINFO aiRem = (D3DKMT_ADAPTERINFO)Marshal.PtrToStructure(IntPtr.Add(ea.pAdapters, (int)rem * sz), typeof(D3DKMT_ADAPTERINFO));
+                            D3DKMT_CLOSEADAPTER clRem = new D3DKMT_CLOSEADAPTER { hAdapter = aiRem.hAdapter };
+                            D3DKMTCloseAdapter(ref clRem);
+                        }
+                        catch { }
+                    }
+                    if (p4 != IntPtr.Zero) Marshal.FreeHGlobal(p4);
+                    if (pReg != IntPtr.Zero) Marshal.FreeHGlobal(pReg);
                 }
             }
             finally
@@ -1186,6 +1346,8 @@ namespace ZeroHook
 
         static readonly Guid GUID_PCI_DEVPROP = new Guid("3ab22e31-8264-4b4e-9af5-a8d2d8e33e62");
         static readonly Guid GUID_DEVCLASS_SCSIADAPTER = new Guid("4d36e97b-e325-11ce-bfc1-08002be10318");
+        static readonly Guid GUID_DEVCLASS_USB = new Guid("36fc9e60-c465-11cf-8056-444553540000");
+        static readonly Guid GUID_DEVCLASS_HIDCLASS = new Guid("745a17a0-74d3-11d0-b6fe-00a0c90f57da");
 
         [DllImport("cfgmgr32.dll")]
         static extern int CM_Get_Child(out uint child, uint devInst, uint flags);
@@ -1273,14 +1435,63 @@ namespace ZeroHook
             uint dt = 0, req = 0;
             byte[] buf = new byte[1024];
             if (SetupDiGetDeviceRegistryPropertyW(h, ref d, prop, out dt, buf, (uint)buf.Length, out req) && req >= 2)
-                return System.Text.Encoding.Unicode.GetString(buf, 0, (int)req).TrimEnd('\0');
+                return System.Text.Encoding.Unicode.GetString(buf, 0, ((int)Math.Min(req, (uint)buf.Length)) & ~1).TrimEnd('\0');
             if (req > (uint)buf.Length && req <= 65536u)
             {
                 buf = new byte[req];
                 if (SetupDiGetDeviceRegistryPropertyW(h, ref d, prop, out dt, buf, (uint)buf.Length, out req) && req >= 2)
-                    return System.Text.Encoding.Unicode.GetString(buf, 0, (int)req).TrimEnd('\0');
+                    return System.Text.Encoding.Unicode.GetString(buf, 0, ((int)Math.Min(req, (uint)buf.Length)) & ~1).TrimEnd('\0');
             }
             return "";
+        }
+
+        static string[] GetDevMultiStrProp(IntPtr h, ref SP_DEVINFO_DATA d, uint prop)
+        {
+            uint dt = 0, req = 0;
+            byte[] buf = new byte[2048];
+            bool ok = SetupDiGetDeviceRegistryPropertyW(h, ref d, prop, out dt, buf, (uint)buf.Length, out req);
+            if (!ok && req > (uint)buf.Length && req <= 65536u)
+            {
+                buf = new byte[req];
+                ok = SetupDiGetDeviceRegistryPropertyW(h, ref d, prop, out dt, buf, (uint)buf.Length, out req);
+            }
+            if (!ok || req < 2) return new string[0];
+            string raw = System.Text.Encoding.Unicode.GetString(buf, 0, ((int)Math.Min(req, (uint)buf.Length)) & ~1);
+            return raw.Split(new char[] { '\0' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        // Fast native replacement for Win32_PnPEntity WHERE PNPClass = 'HIDClass' AND Present = TRUE (~2 ms vs 300-500 ms WMI).
+        public static HidDeviceInfo[] GetPresentHidDevices()
+        {
+            List<HidDeviceInfo> list = new List<HidDeviceInfo>();
+            Guid g = GUID_DEVCLASS_HIDCLASS;
+            IntPtr h = SetupDiGetClassDevsW(ref g, null, IntPtr.Zero, 2); // DIGCF_PRESENT
+            if (h == IntPtr.Zero || h == new IntPtr(-1)) return list.ToArray();
+            try
+            {
+                SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                d.cbSize = (uint)Marshal.SizeOf(d);
+                System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                {
+                    sb.Clear();
+                    uint req;
+                    if (!SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) || sb.Length == 0) continue;
+                    string friendly = GetDevStrProp(h, ref d, 12).Trim(); // SPDRP_FRIENDLYNAME
+                    string desc = GetDevStrProp(h, ref d, 0).Trim();      // SPDRP_DEVICEDESC
+                    HidDeviceInfo item = new HidDeviceInfo();
+                    item.DeviceID = sb.ToString();
+                    item.Name = !string.IsNullOrEmpty(friendly) ? friendly : desc;
+                    item.HardwareID = GetDevMultiStrProp(h, ref d, 1);    // SPDRP_HARDWAREID
+                    item.CompatibleID = GetDevMultiStrProp(h, ref d, 2);  // SPDRP_COMPATIBLEIDS
+                    list.Add(item);
+                }
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(h);
+            }
+            return list.ToArray();
         }
 
         static byte[] ReadRegRawBytes(IntPtr hKey, string valName)
@@ -1321,7 +1532,14 @@ namespace ZeroHook
                         double mb = lenBytes / (1024.0 * 1024.0);
                         if (mb > maxMb) maxMb = mb;
                     }
-                    off += stride;
+                    int step = stride;
+                    if (rType == 5) // CmResourceTypeDeviceSpecific: trailing DataSize bytes
+                    {
+                        uint extra = BitConverter.ToUInt32(raw, off + 4);
+                        if (extra <= (uint)(raw.Length - off - stride)) step += (int)extra;
+                        else return maxMb;
+                    }
+                    off += step;
                 }
             }
             return maxMb;
@@ -1340,14 +1558,13 @@ namespace ZeroHook
                     hKey = IntPtr.Zero;
                 SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
                 d.cbSize = (uint)Marshal.SizeOf(d);
+                System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
                 for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
                 {
                     uint dnStatus = 0, dnProblem = 0;
-                    if (CM_Get_DevNode_Status(out dnStatus, out dnProblem, d.DevInst, 0) == 0)
-                    {
-                        if ((dnStatus & 0x00000008u) == 0 || (dnStatus & 0x00000400u) != 0) continue;
-                    }
-                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    if (CM_Get_DevNode_Status(out dnStatus, out dnProblem, d.DevInst, 0) != 0 ||
+                        (dnStatus & 0x00000008u) == 0 || (dnStatus & 0x00000400u) != 0) continue;
+                    sb.Clear();
                     uint req;
                     string pnp = SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) ? sb.ToString() : "";
                     string desc = GetDevStrProp(h, ref d, 0); // SPDRP_DEVICEDESC
@@ -1385,6 +1602,11 @@ namespace ZeroHook
 
         public static string[] GetPresentPciIds()
         {
+            return GetPresentPciIds(false);
+        }
+
+        public static string[] GetPresentPciIds(bool includeProblem)
+        {
             List<string> list = new List<string>();
             IntPtr h = SetupDiGetClassDevsW(IntPtr.Zero, "PCI", IntPtr.Zero, 6); // DIGCF_PRESENT | DIGCF_ALLCLASSES
             if (h == IntPtr.Zero || h == new IntPtr(-1)) return list.ToArray();
@@ -1395,10 +1617,11 @@ namespace ZeroHook
                 System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
                 for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
                 {
-                    uint st = 0, prob = 0;
-                    if (CM_Get_DevNode_Status(out st, out prob, d.DevInst, 0) == 0)
+                    if (!includeProblem)
                     {
-                        if ((st & 0x00000008u) == 0 || (st & 0x00000400u) != 0) continue; // DN_STARTED && !DN_HAS_PROBLEM
+                        uint st = 0, prob = 0;
+                        if (CM_Get_DevNode_Status(out st, out prob, d.DevInst, 0) != 0 ||
+                            (st & 0x00000008u) == 0 || (st & 0x00000400u) != 0) continue; // DN_STARTED && !DN_HAS_PROBLEM
                     }
                     sb.Clear();
                     uint req;
@@ -1413,6 +1636,109 @@ namespace ZeroHook
             return list.ToArray();
         }
 
+        // Single-pass PCI enumeration returning present healthy PCI IDs, present problem PCI IDs,
+        // PCI interrupt support capabilities, and (optionally) USB host controller PCI paths.
+        public static PciInterruptSnapshot GetPciInterruptSnapshot()
+        {
+            return GetPciInterruptSnapshot(true);
+        }
+
+        public static PciInterruptSnapshot GetPciInterruptSnapshot(bool includeUsbPaths)
+        {
+            PciInterruptSnapshot snap = new PciInterruptSnapshot();
+            List<string> present = new List<string>();
+            List<string> problem = new List<string>();
+            List<PciIntSupportInfo> support = new List<PciIntSupportInfo>();
+            List<PciUsbPathInfo> usbPaths = new List<PciUsbPathInfo>();
+            IntPtr h = SetupDiGetClassDevsW(IntPtr.Zero, "PCI", IntPtr.Zero, 6); // DIGCF_PRESENT | DIGCF_ALLCLASSES
+            if (h != IntPtr.Zero && h != new IntPtr(-1))
+            {
+                try
+                {
+                    SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                    d.cbSize = (uint)Marshal.SizeOf(d);
+                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                    {
+                        uint st = 0, prob = 0;
+                        bool isHealthy = (CM_Get_DevNode_Status(out st, out prob, d.DevInst, 0) == 0 &&
+                                          (st & 0x00000008u) != 0 && (st & 0x00000400u) == 0);
+                        uint mask = GetPciDevUint32(h, ref d, 14); // DEVPKEY_PciDevice_InterruptSupport
+                        sb.Clear();
+                        uint req;
+                        if (!SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) || sb.Length == 0) continue;
+                        string id = sb.ToString();
+                        if (isHealthy) present.Add(id);
+                        else problem.Add(id);
+                        if (mask != 0)
+                        {
+                            PciIntSupportInfo item = new PciIntSupportInfo();
+                            item.PnpDeviceId = id;
+                            item.SupportMask = mask;
+                            item.MaxMessages = GetPciDevUint32(h, ref d, 15); // DEVPKEY_PciDevice_InterruptMessageMaximum
+                            support.Add(item);
+                        }
+                        if (includeUsbPaths && d.ClassGuid == GUID_DEVCLASS_USB)
+                        {
+                            usbPaths.Add(BuildPciUsbPathInfo(d.DevInst, id, sb));
+                        }
+                    }
+                }
+                finally
+                {
+                    SetupDiDestroyDeviceInfoList(h);
+                }
+            }
+            snap.PresentIds = present.ToArray();
+            snap.ProblemIds = problem.ToArray();
+            snap.Support = support.ToArray();
+            snap.UsbPaths = usbPaths.ToArray();
+            return snap;
+        }
+
+        // Fast native replacement for Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0 (PCI and ACPI devices only).
+        public static ProblemDeviceInfo[] GetProblemPciAcpiDevices()
+        {
+            List<ProblemDeviceInfo> list = new List<ProblemDeviceInfo>();
+            string[] enums = new string[] { "PCI", "ACPI" };
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+            for (int ei = 0; ei < enums.Length; ei++)
+            {
+                IntPtr h = SetupDiGetClassDevsW(IntPtr.Zero, enums[ei], IntPtr.Zero, 6); // DIGCF_PRESENT | DIGCF_ALLCLASSES
+                if (h == IntPtr.Zero || h == new IntPtr(-1)) continue;
+                try
+                {
+                    SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                    d.cbSize = (uint)Marshal.SizeOf(d);
+                    for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                    {
+                        uint st = 0, prob = 0;
+                        if (CM_Get_DevNode_Status(out st, out prob, d.DevInst, 0) != 0) continue;
+                        if ((st & 0x00000400u) == 0 || prob == 0) continue; // DN_HAS_PROBLEM
+                        sb.Clear();
+                        uint req;
+                        string id = SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) ? sb.ToString() : "";
+                        string friendly = GetDevStrProp(h, ref d, 12).Trim();
+                        string desc = GetDevStrProp(h, ref d, 0).Trim();
+                        string svc = GetDevStrProp(h, ref d, 4).Trim();
+                        string pnpClass = GetDevStrProp(h, ref d, 7).Trim(); // SPDRP_CLASS
+                        ProblemDeviceInfo item = new ProblemDeviceInfo();
+                        item.Name = !string.IsNullOrEmpty(friendly) ? friendly : desc;
+                        item.DeviceID = id;
+                        item.ConfigManagerErrorCode = unchecked((int)prob);
+                        item.Service = svc;
+                        item.PNPClass = pnpClass;
+                        list.Add(item);
+                    }
+                }
+                finally
+                {
+                    SetupDiDestroyDeviceInfoList(h);
+                }
+            }
+            return list.ToArray();
+        }
+
         public static PciIntSupportInfo[] GetPciInterruptSupport()
         {
             List<PciIntSupportInfo> list = new List<PciIntSupportInfo>();
@@ -1422,11 +1748,12 @@ namespace ZeroHook
             {
                 SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
                 d.cbSize = (uint)Marshal.SizeOf(d);
+                System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
                 for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
                 {
                     uint mask = GetPciDevUint32(h, ref d, 14); // DEVPKEY_PciDevice_InterruptSupport
                     if (mask == 0) continue;
-                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    sb.Clear();
                     uint req;
                     if (SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) && sb.Length > 0)
                     {
@@ -1455,13 +1782,12 @@ namespace ZeroHook
             {
                 SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
                 d.cbSize = (uint)Marshal.SizeOf(d);
+                System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
                 for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
                 {
                     uint dnStatus = 0, dnProblem = 0;
-                    if (CM_Get_DevNode_Status(out dnStatus, out dnProblem, d.DevInst, 0) == 0)
-                    {
-                        if ((dnStatus & 0x00000008u) == 0 || (dnStatus & 0x00000400u) != 0) continue;
-                    }
+                    if (CM_Get_DevNode_Status(out dnStatus, out dnProblem, d.DevInst, 0) != 0 ||
+                        (dnStatus & 0x00000008u) == 0 || (dnStatus & 0x00000400u) != 0) continue;
                     string desc = GetDevStrProp(h, ref d, 0).Trim(); // SPDRP_DEVICEDESC
                     string svc = GetDevStrProp(h, ref d, 4).Trim();  // SPDRP_SERVICE
                     bool isNvme = (svc.IndexOf("nvme", StringComparison.OrdinalIgnoreCase) >= 0) ||
@@ -1473,7 +1799,7 @@ namespace ZeroHook
                     uint maxW = GetPciDevUint32(h, ref d, 12);
                     if (curW == 0 || maxW == 0) continue;
 
-                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    sb.Clear();
                     uint req;
                     string pnp = SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) ? sb.ToString() : "";
 
@@ -1486,7 +1812,7 @@ namespace ZeroHook
                             uint rt, len = 512;
                             byte[] buf = new byte[512];
                             if (CM_Get_DevNode_Registry_PropertyW(child, 0x0Du, out rt, buf, ref len, 0) == 0 && len >= 2)
-                                model = System.Text.Encoding.Unicode.GetString(buf, 0, (int)len).TrimEnd('\0').Trim();
+                                model = System.Text.Encoding.Unicode.GetString(buf, 0, ((int)Math.Min(len, (uint)buf.Length)) & ~1).TrimEnd('\0').Trim();
                         }
                     }
                     catch { }
@@ -1511,19 +1837,25 @@ namespace ZeroHook
         }
 
         // --- CPU Topology (physical cores, SMT siblings, Intel P/E EfficiencyClass, AMD L3/CCD groups) ---
+        static volatile CpuTopologyInfo _cachedCpuTopology;
+
         public static CpuTopologyInfo GetCpuTopology()
         {
+            CpuTopologyInfo cached = _cachedCpuTopology;
+            if (cached != null) return cached;
             CpuTopologyInfo topo = new CpuTopologyInfo();
             topo.Ok = false;
             topo.ActiveGroupCount = 1;
             topo.Cores = new CpuCoreTopoInfo[0];
             uint len = 0;
             GetLogicalProcessorInformationEx(0xFFFF, IntPtr.Zero, ref len);
-            if (len == 0) return topo;
-            IntPtr buf = Marshal.AllocHGlobal((int)len);
+            if (len == 0 || len > 16u * 1024u * 1024u) return topo;
+            uint allocLen = len;
+            IntPtr buf = Marshal.AllocHGlobal((int)allocLen);
             try
             {
                 if (!GetLogicalProcessorInformationEx(0xFFFF, buf, ref len)) return topo;
+                uint usedLen = len <= allocLen ? len : allocLen;
                 List<ulong> l3Masks = new List<ulong>();
                 List<int> l3SizesMb = new List<int>();
                 List<CpuCoreTopoInfo> coreList = new List<CpuCoreTopoInfo>();
@@ -1532,7 +1864,7 @@ namespace ZeroHook
                 ulong grp0Mask = 0;
                 int ptrSz = IntPtr.Size;
                 long off = buf.ToInt64();
-                long end = off + len;
+                long end = off + usedLen;
                 while (off + 8 <= end)
                 {
                     int rel = Marshal.ReadInt32(new IntPtr(off));
@@ -1660,15 +1992,17 @@ namespace ZeroHook
                 {
                     uint csLen = 0;
                     GetSystemCpuSetInformation(IntPtr.Zero, 0, out csLen, IntPtr.Zero, 0);
-                    if (csLen >= 32)
+                    if (csLen >= 32 && csLen <= 16u * 1024u * 1024u)
                     {
-                        IntPtr csBuf = Marshal.AllocHGlobal((int)csLen);
+                        uint csAlloc = csLen;
+                        IntPtr csBuf = Marshal.AllocHGlobal((int)csAlloc);
                         try
                         {
-                            if (GetSystemCpuSetInformation(csBuf, csLen, out csLen, IntPtr.Zero, 0))
+                            if (GetSystemCpuSetInformation(csBuf, csAlloc, out csLen, IntPtr.Zero, 0))
                             {
+                                uint csUsed = csLen <= csAlloc ? csLen : csAlloc;
                                 long coff = csBuf.ToInt64();
-                                long cend = coff + csLen;
+                                long cend = coff + csUsed;
                                 while (coff + 32 <= cend)
                                 {
                                     uint csz = (uint)Marshal.ReadInt32(new IntPtr(coff));
@@ -1727,6 +2061,7 @@ namespace ZeroHook
                 if (pBestCcd >= 0) primaryCcd = pBestCcd;
                 bool hasAsymL3 = (l3SizesMb.Count >= 2 && maxPL3 > 0 && minPL3 < maxPL3);
                 int minPriSched = int.MaxValue, maxPriSched = -1;
+                int minNonZeroPriSched = int.MaxValue;
                 for (int i = 0; i < coreList.Count; i++)
                 {
                     CpuCoreTopoInfo c = coreList[i];
@@ -1734,9 +2069,10 @@ namespace ZeroHook
                     {
                         if (c.SchedulingClass < minPriSched) minPriSched = c.SchedulingClass;
                         if (c.SchedulingClass > maxPriSched) maxPriSched = c.SchedulingClass;
+                        if (c.CoreIndex != 0 && c.SchedulingClass < minNonZeroPriSched) minNonZeroPriSched = c.SchedulingClass;
                     }
                 }
-                bool hasSchedRank = (maxPriSched >= 0 && minPriSched < maxPriSched);
+                bool hasSchedRank = (maxPriSched >= 0 && minPriSched < maxPriSched && minNonZeroPriSched < maxPriSched);
                 if (hasSchedRank)
                 {
                     for (int i = 0; i < coreList.Count; i++)
@@ -1775,6 +2111,7 @@ namespace ZeroHook
             {
                 Marshal.FreeHGlobal(buf);
             }
+            if (topo.Ok) _cachedCpuTopology = topo;
             return topo;
         }
 
@@ -1829,7 +2166,7 @@ namespace ZeroHook
             uint pt = 0, len = 512;
             byte[] buf = new byte[512];
             if (CM_Get_DevNode_PropertyW(devInst, ref k, out pt, buf, ref len, 0) == 0 && len >= 2)
-                return System.Text.Encoding.Unicode.GetString(buf, 0, (int)len).TrimEnd('\0').Trim();
+                return System.Text.Encoding.Unicode.GetString(buf, 0, ((int)Math.Min(len, (uint)buf.Length)) & ~1).TrimEnd('\0').Trim();
             return "";
         }
 
@@ -1846,7 +2183,7 @@ namespace ZeroHook
                 cr = CM_Get_DevNode_Registry_PropertyW(devInst, prop, out rt, buf, ref len, 0);
             }
             if (cr == 0 && len >= 2)
-                return System.Text.Encoding.Unicode.GetString(buf, 0, (int)len).TrimEnd('\0').Trim();
+                return System.Text.Encoding.Unicode.GetString(buf, 0, ((int)Math.Min(len, (uint)buf.Length)) & ~1).TrimEnd('\0').Trim();
             return "";
         }
 
@@ -1954,6 +2291,13 @@ namespace ZeroHook
             };
             string[] classTags = new string[] { "Mouse", "Keyboard", "Controller", "Controller", "HidGame", "Audio", "Camera", "Disk", "Network", "Capture", "Disk", "Disk" };
 
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+            Dictionary<uint, uint> parentCache = new Dictionary<uint, uint>();
+            Dictionary<uint, string> devIdCache = new Dictionary<uint, string>();
+            Dictionary<uint, string> busDescCache = new Dictionary<uint, string>();
+            Dictionary<uint, bool> isHubCache = new Dictionary<uint, bool>();
+            Dictionary<uint, string[]> pciMetaCache = new Dictionary<uint, string[]>();
+
             for (int ci = 0; ci < classGuids.Length; ci++)
             {
                 Guid g = new Guid(classGuids[ci]);
@@ -1964,7 +2308,6 @@ namespace ZeroHook
                 {
                     SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
                     d.cbSize = (uint)Marshal.SizeOf(d);
-                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
                     for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
                     {
                         if (!IsDevNodeActiveConnected(h, ref d)) continue;
@@ -1976,9 +2319,12 @@ namespace ZeroHook
                             if (startId.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase) ||
                                 startId.IndexOf("VIGEM", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                             string hwIds = GetDevStrProp(h, ref d, 1);   // SPDRP_HARDWAREID
-                            string compIds = GetDevStrProp(h, ref d, 2); // SPDRP_COMPATIBLEIDS
-                            bool isGameHid = (hwIds.IndexOf("HID_DEVICE_SYSTEM_GAME", StringComparison.OrdinalIgnoreCase) >= 0) ||
-                                             (compIds.IndexOf("HID_DEVICE_SYSTEM_GAME", StringComparison.OrdinalIgnoreCase) >= 0);
+                            bool isGameHid = (hwIds.IndexOf("HID_DEVICE_SYSTEM_GAME", StringComparison.OrdinalIgnoreCase) >= 0);
+                            if (!isGameHid)
+                            {
+                                string compIds = GetDevStrProp(h, ref d, 2); // SPDRP_COMPATIBLEIDS
+                                isGameHid = (compIds.IndexOf("HID_DEVICE_SYSTEM_GAME", StringComparison.OrdinalIgnoreCase) >= 0);
+                            }
                             if (!isGameHid) continue;
                             tag = "Controller";
                         }
@@ -2025,17 +2371,36 @@ namespace ZeroHook
                         for (int depth = 0; depth < 16; depth++)
                         {
                             uint par;
-                            if (CM_Get_Parent(out par, cur, 0) != 0) break;
-                            sb.Clear();
-                            if (CM_Get_Device_IDW(par, sb, sb.Capacity, 0) != 0) break;
-                            string pid = sb.ToString();
+                            if (!parentCache.TryGetValue(cur, out par))
+                            {
+                                if (CM_Get_Parent(out par, cur, 0) != 0) par = 0;
+                                parentCache[cur] = par;
+                            }
+                            if (par == 0) break;
+                            string pid;
+                            if (!devIdCache.TryGetValue(par, out pid))
+                            {
+                                sb.Clear();
+                                pid = (CM_Get_Device_IDW(par, sb, sb.Capacity, 0) == 0) ? sb.ToString() : "";
+                                devIdCache[par] = pid;
+                            }
+                            if (pid.Length == 0) break;
                             if (pid.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase))
                             {
                                 pciId = pid;
                                 pciInst = par;
                                 break;
                             }
-                            if ((tag == "Mouse" || tag == "Controller") && IsUsbHubNode(par, pid)) hubCount++;
+                            if (!isBt && (tag == "Mouse" || tag == "Controller"))
+                            {
+                                bool isHub;
+                                if (!isHubCache.TryGetValue(par, out isHub))
+                                {
+                                    isHub = IsUsbHubNode(par, pid);
+                                    isHubCache[par] = isHub;
+                                }
+                                if (isHub) hubCount++;
+                            }
                             if (string.IsNullOrEmpty(ownUsbDevId) &&
                                 pid.StartsWith("USB\\VID_", StringComparison.OrdinalIgnoreCase) &&
                                 pid.IndexOf("&MI_", StringComparison.OrdinalIgnoreCase) < 0)
@@ -2084,14 +2449,21 @@ namespace ZeroHook
                             if (string.IsNullOrEmpty(bestName) &&
                                 pid.IndexOf("ROOT_HUB", StringComparison.OrdinalIgnoreCase) < 0)
                             {
-                                string bn = GetDevNodeBusDesc(par);
+                                string bn;
+                                if (!busDescCache.TryGetValue(par, out bn))
+                                {
+                                    bn = GetDevNodeBusDesc(par);
+                                    busDescCache[par] = bn;
+                                }
                                 if (!IsGenericUsbName(bn)) bestName = bn;
                             }
                             cur = par;
                         }
                         if (string.IsNullOrEmpty(pciId) || !viaUsb) continue;
                         if (tag == "Audio" && isOwnControllerAudio) continue;
-                        if (tag == "Controller" && !string.IsNullOrEmpty(ownUsbDevId))
+                        // Only wired USB controllers own a dedicated USB device node; Bluetooth controllers share the
+                        // PC's USB Bluetooth radio, so adding their radio node would suppress all Bluetooth audio.
+                        if (tag == "Controller" && !isBt && !string.IsNullOrEmpty(ownUsbDevId))
                         {
                             controllerUsbNodes.Add(ownUsbDevId);
                         }
@@ -2151,10 +2523,21 @@ namespace ZeroHook
                                 p.IsKeyboard = (tag == "Mouse" && !isBt && ownUsbInst != 0 && IsBootKeyboardWithoutBootMouse(ownUsbInst));
                                 p.HubCount = isBt ? 0 : hubCount;
                                 p.PciPnpId = pciId;
-                                p.ControllerName = GetDevNodeRegString(pciInst, 0x0Du); // CM_DRP_FRIENDLYNAME
-                                if (string.IsNullOrEmpty(p.ControllerName)) p.ControllerName = GetDevNodeRegString(pciInst, 0x01u); // CM_DRP_DEVICEDESC
-                                p.ControllerService = GetDevNodeRegString(pciInst, 0x05u); // CM_DRP_SERVICE
-                                p.ControllerCompatibleIds = GetDevNodeRegString(pciInst, 0x03u).Replace('\0', ';').Trim(';'); // CM_DRP_COMPATIBLEIDS
+                                string[] pm;
+                                if (!pciMetaCache.TryGetValue(pciInst, out pm))
+                                {
+                                    string cn = GetDevNodeRegString(pciInst, 0x0Du); // CM_DRP_FRIENDLYNAME
+                                    if (string.IsNullOrEmpty(cn)) cn = GetDevNodeRegString(pciInst, 0x01u); // CM_DRP_DEVICEDESC
+                                    pm = new string[] {
+                                        cn,
+                                        GetDevNodeRegString(pciInst, 0x05u), // CM_DRP_SERVICE
+                                        GetDevNodeRegString(pciInst, 0x03u).Replace('\0', ';').Trim(';') // CM_DRP_COMPATIBLEIDS
+                                    };
+                                    pciMetaCache[pciInst] = pm;
+                                }
+                                p.ControllerName = pm[0];
+                                p.ControllerService = pm[1];
+                                p.ControllerCompatibleIds = pm[2];
                                 paths.Add(p);
                             }
                         }
@@ -2185,6 +2568,84 @@ namespace ZeroHook
             }
             inputPaths = paths.ToArray();
             return result.ToArray();
+        }
+
+        static bool TryGetDevNodeRegUInt32(uint devInst, uint prop, out uint val)
+        {
+            val = 0;
+            uint rt, len = 4;
+            byte[] buf = new byte[4];
+            if (CM_Get_DevNode_Registry_PropertyW(devInst, prop, out rt, buf, ref len, 0) == 0 && len == 4)
+            {
+                val = BitConverter.ToUInt32(buf, 0);
+                return true;
+            }
+            return false;
+        }
+
+        static PciUsbPathInfo BuildPciUsbPathInfo(uint devInst, string pnpId, System.Text.StringBuilder sb)
+        {
+            uint busU, addrU;
+            int bus = TryGetDevNodeRegUInt32(devInst, 0x16u, out busU) ? unchecked((int)busU) : -1;
+            bool hasAddr = TryGetDevNodeRegUInt32(devInst, 0x1Du, out addrU);
+            List<string> ancestors = new List<string>();
+            uint cur = devInst;
+            uint rootInst = 0;
+            string rootId = "";
+            for (int hop = 0; hop < 12; hop++)
+            {
+                uint par;
+                if (CM_Get_Parent(out par, cur, 0) != 0) break;
+                sb.Clear();
+                if (CM_Get_Device_IDW(par, sb, sb.Capacity, 0) != 0) break;
+                string pid = sb.ToString();
+                if (!pid.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase)) break;
+                ancestors.Add(pid);
+                rootInst = par;
+                rootId = pid;
+                cur = par;
+            }
+            uint rBusU = 0, rAddrU = 0;
+            int rBus = (rootInst != 0 && TryGetDevNodeRegUInt32(rootInst, 0x16u, out rBusU)) ? unchecked((int)rBusU) : -1;
+            bool hasRAddr = (rootInst != 0 && TryGetDevNodeRegUInt32(rootInst, 0x1Du, out rAddrU));
+            PciUsbPathInfo item = new PciUsbPathInfo();
+            item.PnpDeviceId = pnpId;
+            item.BusNumber = bus;
+            item.PciDevice = hasAddr ? (int)((addrU >> 16) & 0x1Fu) : -1;
+            item.PciFunction = hasAddr ? (int)(addrU & 0x7u) : -1;
+            item.PciHopCount = ancestors.Count;
+            item.RootPortPnpId = rootId;
+            item.RootPortBus = rBus;
+            item.RootPortDevice = hasRAddr ? (int)((rAddrU >> 16) & 0x1Fu) : -1;
+            item.RootPortFunction = hasRAddr ? (int)(rAddrU & 0x7u) : -1;
+            item.AncestorIds = ancestors.ToArray();
+            return item;
+        }
+
+        public static PciUsbPathInfo[] GetPciUsbPaths()
+        {
+            List<PciUsbPathInfo> list = new List<PciUsbPathInfo>();
+            Guid g = GUID_DEVCLASS_USB;
+            IntPtr h = SetupDiGetClassDevsW(ref g, "PCI", IntPtr.Zero, 2); // DIGCF_PRESENT
+            if (h == IntPtr.Zero || h == new IntPtr(-1)) return list.ToArray();
+            try
+            {
+                SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
+                d.cbSize = (uint)Marshal.SizeOf(d);
+                System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                for (uint i = 0; SetupDiEnumDeviceInfo(h, i, ref d); i++)
+                {
+                    sb.Clear();
+                    uint req;
+                    if (!SetupDiGetDeviceInstanceIdW(h, ref d, sb, (uint)sb.Capacity, out req) || sb.Length == 0) continue;
+                    list.Add(BuildPciUsbPathInfo(d.DevInst, sb.ToString(), sb));
+                }
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(h);
+            }
+            return list.ToArray();
         }
 
         // --- Active Power Plan AC Core Parking values via powrprof.dll (no child process) ---
@@ -2219,17 +2680,27 @@ namespace ZeroHook
 
         public static int ReadPowerAcValueIndex(string schemeGuid, string subGroupGuid, string settingGuid)
         {
+            uint val;
+            if (TryReadPowerAcValueIndex(schemeGuid, subGroupGuid, settingGuid, out val) == 0)
+                return unchecked((int)val);
+            return -1;
+        }
+
+        // Returns Win32 status code (0 = ok, 2/1168 = setting not found, -1 = invalid GUID / exception).
+        public static int TryReadPowerAcValueIndex(string schemeGuid, string subGroupGuid, string settingGuid, out uint value)
+        {
+            value = 0;
             try
             {
                 Guid sch = new Guid(schemeGuid);
                 Guid sub = new Guid(subGroupGuid);
                 Guid set = new Guid(settingGuid);
-                uint val = 0;
-                if (PowerReadACValueIndex(IntPtr.Zero, ref sch, ref sub, ref set, out val) == 0)
-                    return unchecked((int)val);
+                return unchecked((int)PowerReadACValueIndex(IntPtr.Zero, ref sch, ref sub, ref set, out value));
             }
-            catch { }
-            return -1;
+            catch
+            {
+                return -1;
+            }
         }
         [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface", CallingConvention = CallingConvention.Cdecl)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -2385,6 +2856,9 @@ namespace ZeroHook
             {
                 ulong ver = 0;
                 if (AdlxQueryFullVersion(out ver) != 0) return;
+                // Hardcoded vtable slots below match the ADLX 1.x ABI only (major version in bits 48..63)
+                ulong majorVer = (ver >> 48) & 0xFFFFUL;
+                if (majorVer != 1UL) return;
                 IntPtr pSys = IntPtr.Zero;
                 if (AdlxInitialize(ver, out pSys) != 0 || pSys == IntPtr.Zero) return;
                 initialized = true;
@@ -2408,15 +2882,18 @@ namespace ZeroHook
 
                     uint beg = getBegin(pDispList);
                     uint end = getEnd(pDispList);
-                    if (end > beg + 32u) end = beg + 32u;
+                    if (end < beg) return;
+                    uint dispCount = end - beg;
+                    if (dispCount > 32u) dispCount = 32u;
 
                     bool priMatched = false, priSupp = false, priEn = false;
                     bool resMatched = false, resSupp = false, resEn = false;
                     bool anySupp = false, anyEn = false;
                     int validCount = 0;
 
-                    for (uint i = beg; i < end; i++)
+                    for (uint dIdx = 0; dIdx < dispCount; dIdx++)
                     {
+                        uint i = beg + dIdx;
                         IntPtr pDisp = IntPtr.Zero;
                         if (getAt(pDispList, i, out pDisp) != 0 || pDisp == IntPtr.Zero) continue;
                         try
@@ -2509,7 +2986,6 @@ namespace ZeroHook
 
             string priDevId = "";
             int priW = 0, priH = 0, priHz = 0;
-            bool foundPri = false;
             for (uint i = 0; i < 32; i++)
             {
                 DISPLAY_DEVICE dd = new DISPLAY_DEVICE();
@@ -2517,7 +2993,7 @@ namespace ZeroHook
                 if (!EnumDisplayDevices(null, i, ref dd, 0)) break;
                 if ((dd.StateFlags & 0x1) == 0) continue;
                 bool isPri = (dd.StateFlags & 0x4) != 0;
-                if (isPri || !foundPri)
+                if (isPri || priDevId.Length == 0)
                 {
                     priDevId = dd.DeviceID ?? "";
                     priW = 0; priH = 0; priHz = 0;
@@ -2530,7 +3006,7 @@ namespace ZeroHook
                         priH = rot90 ? cur.dmPelsWidth : cur.dmPelsHeight;
                         priHz = cur.dmDisplayFrequency;
                     }
-                    if (isPri) { foundPri = true; break; }
+                    if (isPri) break;
                 }
             }
 
@@ -2570,6 +3046,22 @@ namespace ZeroHook.DpcBench
         public int Over1000;
         public int GcSkipped;
         public int GcOver500;
+        public bool EcoQosDisabled;
+        public ZhDpcTimerSpike[] WorstStalls;
+    }
+
+    public sealed class ZhDpcTimerSpike
+    {
+        public double ExtraUs;
+        public double AtSec;
+    }
+
+    public sealed class ZhDpcPowerStatus
+    {
+        public bool Ok;
+        public bool OnBattery;
+        public int BatteryPercent;
+        public bool BatterySaver;
     }
 
     public static class ZhDpcTimer
@@ -2591,29 +3083,70 @@ namespace ZeroHook.DpcBench
         [DllImport("winmm.dll")]
         static extern uint timeEndPeriod(uint milliseconds);
         [DllImport("ntdll.dll")]
-        static extern int NtQueryTimerResolution(out uint min, out uint max, out uint cur);
+        static extern int NtQueryTimerResolution(out uint max, out uint min, out uint cur);
+        [StructLayout(LayoutKind.Sequential)]
+        struct THREAD_POWER_THROTTLING_STATE
+        {
+            public uint Version;
+            public uint ControlMask;
+            public uint StateMask;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetThreadInformation(IntPtr thread, int infoClass, ref THREAD_POWER_THROTTLING_STATE info, uint size);
+        [StructLayout(LayoutKind.Sequential)]
+        struct SYSTEM_POWER_STATUS
+        {
+            public byte ACLineStatus;
+            public byte BatteryFlag;
+            public byte BatteryLifePercent;
+            public byte SystemStatusFlag;
+            public int BatteryLifeTime;
+            public int BatteryFullLifeTime;
+        }
+
+        [DllImport("kernel32.dll")]
+        static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS status);
+        [DllImport("kernel32.dll")]
+        static extern uint SetThreadExecutionState(uint flags);
 
         static readonly object sync = new object();
         static volatile bool cancelFlag;
         static volatile bool running;
         static Thread worker;
         public static volatile ZhDpcTimerResult LastResult;
+        // The measured seconds as QueryPerformanceCounter (Stopwatch) values, from the first sample's start to the last
+        // sample's end; 0 until a measurement has taken a sample. ZhEtlDpcParser.Parse counts only the kernel trace's
+        // events inside them, so ZeroHook starting the trace before them and stopping it after them isn't counted.
+        static long windowStartQpc;
+        static long windowEndQpc;
+        public static long WindowStartQpc { get { return Interlocked.Read(ref windowStartQpc); } }
+        public static long WindowEndQpc { get { return Interlocked.Read(ref windowEndQpc); } }
 
         public static bool IsRunning { get { return running; } }
 
         public static void Start(int seconds)
         {
             if (seconds < 1) seconds = 1;
+            if (seconds > 3600) seconds = 3600;
             lock (sync)
             {
                 if (running) return;
                 cancelFlag = false;
                 LastResult = null;
+                Interlocked.Exchange(ref windowStartQpc, 0L);
+                Interlocked.Exchange(ref windowEndQpc, 0L);
                 running = true;
                 Thread w = new Thread(delegate() { Run(seconds); });
                 w.IsBackground = true;
                 worker = w;
-                w.Start();
+                try { w.Start(); }
+                catch
+                {
+                    running = false;
+                    worker = null;
+                    throw;
+                }
             }
         }
 
@@ -2623,6 +3156,33 @@ namespace ZeroHook.DpcBench
             Thread w;
             lock (sync) { w = worker; }
             if (w != null) w.Join();
+        }
+
+        // Keeps the screen on and the PC awake while a check runs (on), or ends that (off). The request belongs to the
+        // calling thread and Windows ends it when that thread ends, so it never outlasts ZeroHook; nothing is saved.
+        public static bool KeepAwake(bool on)
+        {
+            // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED, or ES_CONTINUOUS alone to end the request
+            return SetThreadExecutionState(on ? 0x80000003u : 0x80000000u) != 0;
+        }
+
+        public static ZhDpcPowerStatus GetPowerStatus()
+        {
+            ZhDpcPowerStatus ps = new ZhDpcPowerStatus();
+            ps.BatteryPercent = -1;
+            try
+            {
+                SYSTEM_POWER_STATUS s;
+                if (GetSystemPowerStatus(out s))
+                {
+                    ps.Ok = true;
+                    ps.OnBattery = (s.ACLineStatus == 0 && (s.BatteryFlag & 128) == 0);
+                    ps.BatteryPercent = (s.BatteryLifePercent <= 100) ? (int)s.BatteryLifePercent : -1;
+                    ps.BatterySaver = (s.SystemStatusFlag == 1);
+                }
+            }
+            catch { }
+            return ps;
         }
 
         static double Quantile(double[] sorted, double q)
@@ -2635,9 +3195,15 @@ namespace ZeroHook.DpcBench
 
         public static ZhDpcTimerResult Summarize(double[] late, bool[] gc, int n, bool hiRes, double timerResMs)
         {
+            return Summarize(late, gc, null, n, hiRes, timerResMs);
+        }
+
+        public static ZhDpcTimerResult Summarize(double[] late, bool[] gc, double[] atSec, int n, bool hiRes, double timerResMs)
+        {
             ZhDpcTimerResult res = new ZhDpcTimerResult();
             res.HighResolution = hiRes;
             res.TimerResMs = timerResMs;
+            res.WorstStalls = new ZhDpcTimerSpike[0];
             if (late == null || n <= 0) return res;
             if (n > late.Length) n = late.Length;
             int cleanCount = 0;
@@ -2660,6 +3226,8 @@ namespace ZeroHook.DpcBench
             double med = Quantile(vals, 0.5);
             res.Count = useN;
             res.MedianUs = med;
+            ZhDpcTimerSpike[] topStalls = new ZhDpcTimerSpike[3];
+            int stallCount = 0;
             for (int i = 0; i < n; i++)
             {
                 bool isGc = (gc != null && i < gc.Length && gc[i]);
@@ -2671,8 +3239,31 @@ namespace ZeroHook.DpcBench
                     if (useCleanOnly) continue;
                 }
                 if (ex > 100.0) res.Over100++;
-                if (ex > 500.0) res.Over500++;
+                if (ex > 500.0)
+                {
+                    res.Over500++;
+                    if (atSec != null && i < atSec.Length && (stallCount < 3 || ex > topStalls[2].ExtraUs))
+                    {
+                        ZhDpcTimerSpike ts = new ZhDpcTimerSpike();
+                        ts.ExtraUs = ex;
+                        ts.AtSec = atSec[i];
+                        int pos = stallCount < 3 ? stallCount : 2;
+                        if (stallCount < 3) stallCount++;
+                        while (pos > 0 && topStalls[pos - 1].ExtraUs < ex)
+                        {
+                            topStalls[pos] = topStalls[pos - 1];
+                            pos--;
+                        }
+                        topStalls[pos] = ts;
+                    }
+                }
                 if (ex > 1000.0) res.Over1000++;
+            }
+            if (stallCount > 0)
+            {
+                ZhDpcTimerSpike[] trimmed = new ZhDpcTimerSpike[stallCount];
+                for (int k = 0; k < stallCount; k++) trimmed[k] = topStalls[k];
+                res.WorstStalls = trimmed;
             }
             res.P90ExtraUs = Quantile(vals, 0.90) - med;
             res.P99ExtraUs = Quantile(vals, 0.99) - med;
@@ -2684,21 +3275,32 @@ namespace ZeroHook.DpcBench
         static void Run(int seconds)
         {
             if (seconds < 1) seconds = 1;
+            if (seconds > 3600) seconds = 3600;
             System.Runtime.GCLatencyMode prevGcMode = System.Runtime.GCSettings.LatencyMode;
             bool changedGcMode = false;
             IntPtr timer = IntPtr.Zero;
             bool beganPeriod = false;
+            bool ecoQosDisabled = false;
             try
             {
                 double timerResMs = 0.0;
                 try
                 {
-                    uint tMin, tMax, tCur;
-                    if (NtQueryTimerResolution(out tMin, out tMax, out tCur) == 0 && tCur > 0)
+                    uint tMax, tMin, tCur;
+                    if (NtQueryTimerResolution(out tMax, out tMin, out tCur) == 0 && tCur > 0)
                         timerResMs = tCur / 10000.0;
                 }
                 catch { }
                 SetThreadPriority(GetCurrentThread(), 15);
+                try
+                {
+                    THREAD_POWER_THROTTLING_STATE pts = new THREAD_POWER_THROTTLING_STATE();
+                    pts.Version = 1u;
+                    pts.ControlMask = 1u; // THREAD_POWER_THROTTLING_EXECUTION_SPEED
+                    pts.StateMask = 0u;   // HighQoS: opt out of Windows 11 background EcoQoS throttling while measuring
+                    ecoQosDisabled = SetThreadInformation(GetCurrentThread(), 3, ref pts, (uint)Marshal.SizeOf(typeof(THREAD_POWER_THROTTLING_STATE)));
+                }
+                catch { }
                 timer = CreateWaitableTimerExW(IntPtr.Zero, null, 0x2, 0x1F0003);
                 bool hiRes = timer != IntPtr.Zero;
                 if (!hiRes)
@@ -2711,6 +3313,7 @@ namespace ZeroHook.DpcBench
                 int max = seconds * 1000 + 200;
                 double[] late = new double[max];
                 bool[] gc = new bool[max];
+                double[] atSec = new double[max];
                 try
                 {
                     System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
@@ -2720,29 +3323,58 @@ namespace ZeroHook.DpcBench
                 // 1.25 ms sits mid-way between 0.500 ms / 0.507 ms / 1.000 ms clock ticks so custom
                 // 0.500 ms timer resolution cannot cause a bimodal +500 us quantization split.
                 long due = -12500L; // 1.25 ms
+                // Discard 5 cold warm-up ticks (~6.25 ms) before anchoring WindowStartQpc so initial thread/timer
+                // wake-up jitter never pollutes the first samples.
+                for (int wu = 0; wu < 5 && !cancelFlag; wu++)
+                {
+                    if (!SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)) break;
+                    if (WaitForSingleObject(timer, 5000u) != 0u) break;
+                }
                 long first = Stopwatch.GetTimestamp();
                 long stop = first + (long)seconds * freq;
+                long lastEnd = first;
                 int n = 0;
                 while (n < max && !cancelFlag)
                 {
-                    long s = Stopwatch.GetTimestamp();
-                    if (s >= stop) break;
                     int c0 = GC.CollectionCount(0);
                     int c1 = GC.CollectionCount(1);
                     int c2 = GC.CollectionCount(2);
+                    long s = Stopwatch.GetTimestamp();
+                    if (s >= stop) break;
                     if (!SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)) break;
                     if (WaitForSingleObject(timer, 5000u) != 0u) break;
                     long e = Stopwatch.GetTimestamp();
                     late[n] = (e - s) * 1000000.0 / freq - 1250.0;
                     gc[n] = GC.CollectionCount(0) != c0 || GC.CollectionCount(1) != c1 || GC.CollectionCount(2) != c2;
+                    atSec[n] = (s - first) / (double)freq;
+                    lastEnd = e;
                     n++;
                 }
+                if (n > 0)
+                {
+                    Interlocked.Exchange(ref windowStartQpc, first);
+                    Interlocked.Exchange(ref windowEndQpc, lastEnd);
+                }
 
-                LastResult = Summarize(late, gc, n, hiRes, timerResMs);
+                ZhDpcTimerResult summary = Summarize(late, gc, atSec, n, hiRes, timerResMs);
+                summary.EcoQosDisabled = ecoQosDisabled;
+                LastResult = summary;
             }
             catch { }
             finally
             {
+                if (ecoQosDisabled)
+                {
+                    try
+                    {
+                        THREAD_POWER_THROTTLING_STATE resetPts = new THREAD_POWER_THROTTLING_STATE();
+                        resetPts.Version = 1u;
+                        resetPts.ControlMask = 0u;
+                        resetPts.StateMask = 0u;
+                        SetThreadInformation(GetCurrentThread(), 3, ref resetPts, (uint)Marshal.SizeOf(typeof(THREAD_POWER_THROTTLING_STATE)));
+                    }
+                    catch { }
+                }
                 if (beganPeriod) { try { timeEndPeriod(1); } catch { } }
                 if (timer != IntPtr.Zero) { try { CloseHandle(timer); } catch { } }
                 if (changedGcMode)
@@ -2768,53 +3400,35 @@ namespace ZeroHook.DpcBench
     public sealed class ZhDpcSnap : IDisposable
     {
         [DllImport("ntdll.dll")]
-        static extern int NtQuerySystemInformation(int infoClass, IntPtr info, int length, out int returnLength);
+        static extern int NtQuerySystemInformation(int infoClass, [Out] byte[] info, int length, out int returnLength);
 
         const int CpuSize = 48;
         const int IrqSize = 24;
         const int MaxCpus = 256;
 
-        IntPtr cpuBuf;
-        IntPtr irqBuf;
+        readonly byte[] cpuBuf = new byte[CpuSize * MaxCpus];
+        readonly byte[] irqBuf = new byte[IrqSize * MaxCpus];
         int cpuLen, irqLen;
         public long Tick;
         public bool Ok;
 
-        public ZhDpcSnap()
-        {
-            cpuBuf = Marshal.AllocHGlobal(CpuSize * MaxCpus);
-            irqBuf = Marshal.AllocHGlobal(IrqSize * MaxCpus);
-        }
+        public ZhDpcSnap() { }
 
         public void Take()
         {
-            if (cpuBuf == IntPtr.Zero || irqBuf == IntPtr.Zero) { Ok = false; return; }
             Tick = Stopwatch.GetTimestamp();
-            Ok = NtQuerySystemInformation(8, cpuBuf, CpuSize * MaxCpus, out cpuLen) == 0
-              && NtQuerySystemInformation(23, irqBuf, IrqSize * MaxCpus, out irqLen) == 0;
-        }
-
-        void ReleaseBuffers()
-        {
-            Ok = false;
-            if (cpuBuf != IntPtr.Zero) { Marshal.FreeHGlobal(cpuBuf); cpuBuf = IntPtr.Zero; }
-            if (irqBuf != IntPtr.Zero) { Marshal.FreeHGlobal(irqBuf); irqBuf = IntPtr.Zero; }
+            Ok = NtQuerySystemInformation(8, cpuBuf, cpuBuf.Length, out cpuLen) == 0
+              && NtQuerySystemInformation(23, irqBuf, irqBuf.Length, out irqLen) == 0;
         }
 
         public void Dispose()
         {
-            ReleaseBuffers();
-            GC.SuppressFinalize(this);
-        }
-
-        ~ZhDpcSnap()
-        {
-            ReleaseBuffers();
+            Ok = false;
         }
 
         public static ZhDpcCpuRow[] Diff(ZhDpcSnap a, ZhDpcSnap b)
         {
-            if (a == null || b == null || !a.Ok || !b.Ok || a.cpuBuf == IntPtr.Zero || b.cpuBuf == IntPtr.Zero || a.irqBuf == IntPtr.Zero || b.irqBuf == IntPtr.Zero)
+            if (a == null || b == null || !a.Ok || !b.Ok)
                 return new ZhDpcCpuRow[0];
             int n = Math.Min(a.cpuLen / CpuSize, b.cpuLen / CpuSize);
             int nIrq = Math.Min(a.irqLen / IrqSize, b.irqLen / IrqSize);
@@ -2829,15 +3443,13 @@ namespace ZeroHook.DpcBench
                 int q = c * IrqSize;
                 ZhDpcCpuRow r = new ZhDpcCpuRow();
                 r.Cpu = c;
-                r.DpcPct = (Marshal.ReadInt64(b.cpuBuf, p + 24) - Marshal.ReadInt64(a.cpuBuf, p + 24)) / (secs * 1e5);
-                r.IrqPct = (Marshal.ReadInt64(b.cpuBuf, p + 32) - Marshal.ReadInt64(a.cpuBuf, p + 32)) / (secs * 1e5);
-                r.IrqPerSec = unchecked((uint)Marshal.ReadInt32(b.cpuBuf, p + 40) - (uint)Marshal.ReadInt32(a.cpuBuf, p + 40)) / secs;
-                r.DpcPerSec = unchecked((uint)Marshal.ReadInt32(b.irqBuf, q + 4) - (uint)Marshal.ReadInt32(a.irqBuf, q + 4)) / secs;
-                r.SwitchesPerSec = unchecked((uint)Marshal.ReadInt32(b.irqBuf, q) - (uint)Marshal.ReadInt32(a.irqBuf, q)) / secs;
+                r.DpcPct = (BitConverter.ToInt64(b.cpuBuf, p + 24) - BitConverter.ToInt64(a.cpuBuf, p + 24)) / (secs * 1e5);
+                r.IrqPct = (BitConverter.ToInt64(b.cpuBuf, p + 32) - BitConverter.ToInt64(a.cpuBuf, p + 32)) / (secs * 1e5);
+                r.IrqPerSec = unchecked(BitConverter.ToUInt32(b.cpuBuf, p + 40) - BitConverter.ToUInt32(a.cpuBuf, p + 40)) / secs;
+                r.DpcPerSec = unchecked(BitConverter.ToUInt32(b.irqBuf, q + 4) - BitConverter.ToUInt32(a.irqBuf, q + 4)) / secs;
+                r.SwitchesPerSec = unchecked(BitConverter.ToUInt32(b.irqBuf, q) - BitConverter.ToUInt32(a.irqBuf, q)) / secs;
                 rows[c] = r;
             }
-            GC.KeepAlive(a);
-            GC.KeepAlive(b);
             return rows;
         }
     }
@@ -2864,6 +3476,9 @@ namespace ZeroHook.DpcBench
         public string Driver;
         public int Cpu;
         public double AtSec;
+        public double PreemptedIsrUs;
+        public double ExclusiveUs;
+        public string PreemptedByDriver;
     }
 
     public sealed class ZhEtlParseResult
@@ -2877,6 +3492,16 @@ namespace ZeroHook.DpcBench
         public ZhDriverDpcRow[] TopIsr;
         public ZhDpcSpikeRow[] WorstSpikes;
         public ZhDpcSpikeRow HighestEvent;
+        // Windowed: only the events inside the measured seconds were counted (see ZhDpcTimer.WindowStartQpc), and
+        // SpanSeconds is their length. TraceSpanSeconds: the whole trace's, from its first event to its last.
+        // WindowOffsetSec: seconds between WindowStartQpc and the effective ETL window start (0 when exact, -1 when unwindowed).
+        public bool Windowed;
+        public double TraceSpanSeconds;
+        public double WindowOffsetSec;
+        // ETW header loss counters (TRACE_LOGFILE_HEADER.EventsLost / BuffersLost) and in-window > 1.0 s outliers skipped
+        public uint EventsLost;
+        public uint BuffersLost;
+        public int SkippedOver1s;
     }
 
     // Native C# port of etl_dpcisr.py: parses uncompressed 64-bit Windows kernel ETL traces in milliseconds.
@@ -2923,21 +3548,77 @@ namespace ZeroHook.DpcBench
 
         public static ZhEtlParseResult Parse(string etlPath)
         {
+            return Parse(etlPath, 0L, 0L);
+        }
+
+        // windowStartQpc / windowEndQpc: the measured seconds as QueryPerformanceCounter values (ZhDpcTimer.WindowStartQpc
+        // and WindowEndQpc). When the trace keeps QPC time stamps at this PC's QPC frequency and the window lies inside
+        // it, only the DPCs and ISRs that start inside the window are counted, and spike times count from its start.
+        // Otherwise, and with 0 / 0, the whole trace is counted.
+        const int MaxEvents = 20000000;
+        const int MaxImages = 16384;
+        static readonly char[] PathSeps = new char[] { '\\', '/' };
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern SafeFileHandle CreateFileW(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct BY_HANDLE_FILE_INFORMATION_ETL
+        {
+            public uint dwFileAttributes;
+            public uint ftCreationTimeLow, ftCreationTimeHigh;
+            public uint ftLastAccessTimeLow, ftLastAccessTimeHigh;
+            public uint ftLastWriteTimeLow, ftLastWriteTimeHigh;
+            public uint dwVolumeSerialNumber;
+            public uint nFileSizeHigh, nFileSizeLow;
+            public uint nNumberOfLinks;
+            public uint nFileIndexHigh, nFileIndexLow;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetFileInformationByHandle(SafeFileHandle hFile, out BY_HANDLE_FILE_INFORMATION_ETL lpFileInformation);
+
+        static FileStream OpenRegularEtlRead(string path)
+        {
+            SafeFileHandle h = CreateFileW(path, 0x80000000u, 0x00000001u | 0x00000002u, IntPtr.Zero, 3u, 0x00200000u | 0x08000000u, IntPtr.Zero);
+            if (h.IsInvalid)
+            {
+                h.Dispose();
+                return null;
+            }
+            BY_HANDLE_FILE_INFORMATION_ETL info;
+            if (!GetFileInformationByHandle(h, out info) ||
+                (info.dwFileAttributes & 0x00000400u) != 0 ||
+                (info.dwFileAttributes & 0x00000010u) != 0)
+            {
+                h.Dispose();
+                throw new UnauthorizedAccessException("Refused to open reparse point or directory trace file.");
+            }
+            try { return new FileStream(h, FileAccess.Read, 65536); }
+            catch { h.Dispose(); throw; }
+        }
+
+        public static ZhEtlParseResult Parse(string etlPath, long windowStartQpc, long windowEndQpc)
+        {
             ZhEtlParseResult res = new ZhEtlParseResult();
             res.TopDpc = new ZhDriverDpcRow[0];
             res.TopIsr = new ZhDriverDpcRow[0];
             res.WorstSpikes = new ZhDpcSpikeRow[0];
             try
             {
-                if (!File.Exists(etlPath)) { res.Error = "Trace file not found."; return res; }
-                List<Ev> events = new List<Ev>(65536);
+                if (string.IsNullOrWhiteSpace(etlPath) || !File.Exists(etlPath)) { res.Error = "Trace file not found."; return res; }
+                List<Ev> events;
                 Dictionary<ulong, Img> imgMap = new Dictionary<ulong, Img>();
                 ulong freq = 0;
+                uint clockType = 0;
 
                 byte[] data = new byte[1048576];
-                using (FileStream fs = new FileStream(etlPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536))
+                using (FileStream fs = OpenRegularEtlRead(etlPath))
                 {
+                    if (fs == null) { res.Error = "Trace file could not be opened."; return res; }
                     long fileLen = fs.Length;
+                    int initCap = (int)Math.Min(524288L, Math.Max(65536L, fileLen / 96L));
+                    events = new List<Ev>(initCap);
                     long pos = 0;
                     while (pos + 0x48 <= fileLen)
                     {
@@ -2978,29 +3659,35 @@ namespace ZeroHook.DpcBench
 
                                 if (group == 0x0F && (etype == 0x44 || etype == 0x45 || etype == 0x42) && plLen >= 16)
                                 {
-                                    Ev ev;
-                                    ev.Kind = 0; // DPC
-                                    ev.Cpu = cpu;
-                                    ev.EndTs = ts;
-                                    ev.StartTs = U64(data, plOff);
-                                    ev.Routine = U64(data, plOff + 8);
-                                    events.Add(ev);
+                                    if (events.Count < MaxEvents)
+                                    {
+                                        Ev ev;
+                                        ev.Kind = 0; // DPC
+                                        ev.Cpu = cpu;
+                                        ev.EndTs = ts;
+                                        ev.StartTs = U64(data, plOff);
+                                        ev.Routine = U64(data, plOff + 8);
+                                        events.Add(ev);
+                                    }
                                 }
                                 else if (group == 0x0F && (etype == 0x43 || etype == 0x32) && plLen >= 16)
                                 {
-                                    Ev ev;
-                                    ev.Kind = 1; // ISR
-                                    ev.Cpu = cpu;
-                                    ev.EndTs = ts;
-                                    ev.StartTs = U64(data, plOff);
-                                    ev.Routine = U64(data, plOff + 8);
-                                    events.Add(ev);
+                                    if (events.Count < MaxEvents)
+                                    {
+                                        Ev ev;
+                                        ev.Kind = 1; // ISR
+                                        ev.Cpu = cpu;
+                                        ev.EndTs = ts;
+                                        ev.StartTs = U64(data, plOff);
+                                        ev.Routine = U64(data, plOff + 8);
+                                        events.Add(ev);
+                                    }
                                 }
                                 else if (((group == 20 && (etype == 2 || etype == 3 || etype == 4 || etype == 10)) || (group == 3 && etype == 10)) && plLen >= 58)
                                 {
                                     ulong baseAddr = U64(data, plOff);
                                     ulong imgSize = U64(data, plOff + 8);
-                                    if (baseAddr >= 0xFFFF800000000000UL)
+                                    if (baseAddr >= 0xFFFF800000000000UL && (imgMap.Count < MaxImages || imgMap.ContainsKey(baseAddr)))
                                     {
                                         int strOff = plOff + 56;
                                         int strMax = plLen - 56;
@@ -3008,7 +3695,7 @@ namespace ZeroHook.DpcBench
                                         while (strBytes + 1 < strMax && (data[strOff + strBytes] != 0 || data[strOff + strBytes + 1] != 0))
                                             strBytes += 2;
                                         string full = Encoding.Unicode.GetString(data, strOff, strBytes);
-                                        int slash = full.LastIndexOfAny(new char[] { '\\', '/' });
+                                        int slash = full.LastIndexOfAny(PathSeps);
                                         string leaf = slash >= 0 ? full.Substring(slash + 1) : full;
                                         if (!string.IsNullOrEmpty(leaf))
                                         {
@@ -3019,7 +3706,11 @@ namespace ZeroHook.DpcBench
                                 }
                                 else if (group == 0 && etype == 0 && plLen >= 264 && freq == 0)
                                 {
+                                    // TRACE_LOGFILE_HEADER x64 offsets: EventsLost (+48), PerfFreq (+256), ReservedFlags/ClockType (+272), BuffersLost (+276)
+                                    if (plLen >= 52) res.EventsLost = U32(data, plOff + 48);
                                     freq = U64(data, plOff + 256);
+                                    if (plLen >= 276) clockType = U32(data, plOff + 272);
+                                    if (plLen >= 280) res.BuffersLost = U32(data, plOff + 276);
                                 }
                             }
                             else
@@ -3051,36 +3742,83 @@ namespace ZeroHook.DpcBench
                 for (int i = 0; i < events.Count; i++)
                 {
                     Ev ev = events[i];
-                    if (ev.EndTs == 0 || ev.EndTs < ev.StartTs || (ev.EndTs - ev.StartTs) > freq) continue;
+                    if (ev.StartTs == 0 || ev.EndTs == 0 || ev.EndTs < ev.StartTs || (ev.EndTs - ev.StartTs) > freq) continue;
                     if (ev.EndTs < firstTs) firstTs = ev.EndTs;
                     if (ev.EndTs > lastTs) lastTs = ev.EndTs;
                 }
                 double span = (lastTs > firstTs) ? ((double)(lastTs - firstTs) / (double)freq) : 1.0;
                 if (span <= 0) span = 1.0;
+                res.TraceSpanSeconds = span;
+
+                // The measured seconds, less the trace's first 0.25 s (its startup burst) where they overlap. A window
+                // that doesn't lie mostly inside the trace means the clocks don't match: the whole trace is counted.
+                ulong burstStep = freq / 4UL;
+                ulong burstCut = (firstTs <= ulong.MaxValue - burstStep) ? (firstTs + burstStep) : ulong.MaxValue;
+                ulong winStart = 0, winEnd = 0;
+                bool windowed = false;
+                if (clockType == 1 && freq == (ulong)Stopwatch.Frequency && lastTs > firstTs && windowStartQpc > 0 && windowEndQpc > windowStartQpc)
+                {
+                    ulong ws = (ulong)windowStartQpc, we = (ulong)windowEndQpc;
+                    ulong lo = Math.Max(ws, burstCut), hi = Math.Min(we, lastTs);
+                    if (hi > lo && (hi - lo) >= (we - ws) / 2)
+                    {
+                        winStart = lo;
+                        winEnd = hi;
+                        windowed = true;
+                        span = (double)(hi - lo) / (double)freq;
+                    }
+                }
+                if (!windowed && span > 0.25) span = Math.Max(0.001, span - 0.25);
                 res.SpanSeconds = span;
+                res.Windowed = windowed;
+                res.WindowOffsetSec = windowed ? ((double)(winStart - (ulong)windowStartQpc) / (double)freq) : -1.0;
 
                 int unknownSlot = imgs.Length;
                 Acc[] dpcArr = new Acc[unknownSlot + 1];
                 Acc[] isrArr = new Acc[unknownSlot + 1];
                 List<ZhDpcSpikeRow> spikes = new List<ZhDpcSpikeRow>(11);
+                List<ulong> spikeStarts = new List<ulong>(11);
+                List<ulong> spikeEnds = new List<ulong>(11);
                 double minSpikeUs = 0.0;
                 ZhDpcSpikeRow highestEv = null;
-                ulong lastRoutine = 0;
-                int lastSlot = -1;
+                ulong highStart = 0, highEnd = 0;
+                ulong[] rCacheKey = new ulong[256];
+                int[] rCacheSlot = new int[256];
+                for (int ci = 0; ci < 256; ci++) rCacheSlot[ci] = -1;
+                int counted = 0;
 
                 for (int i = 0; i < events.Count; i++)
                 {
                     Ev ev = events[i];
-                    if (ev.EndTs == 0 || ev.EndTs < ev.StartTs || (ev.EndTs - ev.StartTs) > freq) continue;
+                    if (ev.StartTs > 0 && ev.EndTs > ev.StartTs && (ev.EndTs - ev.StartTs) > freq && (ev.EndTs - ev.StartTs) <= freq * 600UL)
+                    {
+                        bool inWin = windowed
+                            ? (ev.StartTs >= winStart && ev.StartTs <= winEnd)
+                            : (ev.StartTs >= burstCut && ev.StartTs <= lastTs);
+                        if (inWin) res.SkippedOver1s++;
+                        continue;
+                    }
+                    if (ev.StartTs == 0 || ev.EndTs == 0 || ev.EndTs < ev.StartTs || (ev.EndTs - ev.StartTs) > freq) continue;
                     double us = (double)(ev.EndTs - ev.StartTs) * 1000000.0 / (double)freq;
                     if (us < 0 || us > 1000000.0) continue;
-                    double atSec = (ev.StartTs >= firstTs) ? ((double)(ev.StartTs - firstTs) / (double)freq) : 0.0;
-                    if (atSec < 0.25) continue; // skip 0.25s trace startup burst
-
-                    int slot;
-                    if (lastSlot >= 0 && ev.Routine == lastRoutine)
+                    double atSec;
+                    if (windowed)
                     {
-                        slot = lastSlot;
+                        if (ev.StartTs < winStart || ev.StartTs > winEnd) continue;
+                        atSec = (double)(ev.StartTs - winStart) / (double)freq;
+                    }
+                    else
+                    {
+                        atSec = (ev.StartTs >= firstTs) ? ((double)(ev.StartTs - firstTs) / (double)freq) : 0.0;
+                        if (atSec < 0.25) continue; // skip 0.25s trace startup burst
+                    }
+                    counted++;
+
+                    int rHash = (int)((ev.Routine >> 4) ^ (ev.Routine >> 12)) & 255;
+                    int slot;
+                    if (rCacheSlot[rHash] >= 0 && rCacheKey[rHash] == ev.Routine)
+                    {
+                        slot = rCacheSlot[rHash];
                     }
                     else
                     {
@@ -3089,8 +3827,8 @@ namespace ZeroHook.DpcBench
                         if (idx < 0) idx = (~idx) - 1;
                         if (idx >= 0 && idx < imgs.Length && ev.Routine >= imgs[idx].Base && (ev.Routine - imgs[idx].Base) < imgs[idx].Size)
                             slot = idx;
-                        lastRoutine = ev.Routine;
-                        lastSlot = slot;
+                        rCacheKey[rHash] = ev.Routine;
+                        rCacheSlot[rHash] = slot;
                     }
 
                     bool isIsr = (ev.Kind == 1);
@@ -3116,6 +3854,11 @@ namespace ZeroHook.DpcBench
                         highestEv.Driver = mod;
                         highestEv.Cpu = ev.Cpu;
                         highestEv.AtSec = atSec;
+                        highestEv.ExclusiveUs = us;
+                        highestEv.PreemptedIsrUs = 0.0;
+                        highestEv.PreemptedByDriver = "";
+                        highStart = ev.StartTs;
+                        highEnd = ev.EndTs;
                     }
 
                     if (us >= lim && (spikes.Count < 10 || us > minSpikeUs))
@@ -3127,20 +3870,33 @@ namespace ZeroHook.DpcBench
                         sp.Driver = mod;
                         sp.Cpu = ev.Cpu;
                         sp.AtSec = atSec;
+                        sp.ExclusiveUs = us;
+                        sp.PreemptedIsrUs = 0.0;
+                        sp.PreemptedByDriver = "";
                         int ins = spikes.Count;
                         while (ins > 0 && spikes[ins - 1].Us < us) ins--;
                         spikes.Insert(ins, sp);
-                        if (spikes.Count > 10) spikes.RemoveAt(10);
+                        spikeStarts.Insert(ins, ev.StartTs);
+                        spikeEnds.Insert(ins, ev.EndTs);
+                        if (spikes.Count > 10)
+                        {
+                            spikes.RemoveAt(10);
+                            spikeStarts.RemoveAt(10);
+                            spikeEnds.RemoveAt(10);
+                        }
                         if (spikes.Count == 10) minSpikeUs = spikes[9].Us;
                     }
                 }
 
+                AnnotateNestedIsrPreemption(events, imgs, bases, freq, spikes, spikeStarts, spikeEnds, highestEv, highStart, highEnd);
+
                 Dictionary<string, Acc> dpcStats = MergeAccByName(dpcArr, imgs);
                 Dictionary<string, Acc> isrStats = MergeAccByName(isrArr, imgs);
-                res.TopDpc = BuildRows("DPC", dpcStats, span, 25);
-                res.TopIsr = BuildRows("ISR", isrStats, span, 25);
+                res.TopDpc = BuildRows("DPC", dpcStats, span, 100);
+                res.TopIsr = BuildRows("ISR", isrStats, span, 100);
                 res.WorstSpikes = spikes.ToArray();
                 res.HighestEvent = highestEv;
+                if (windowed) res.TotalEvents = counted;
                 res.Ok = true;
             }
             catch (Exception ex)
@@ -3148,6 +3904,188 @@ namespace ZeroHook.DpcBench
                 res.Error = ex.Message;
             }
             return res;
+        }
+
+        struct IsrHit { public ulong Start; public ulong End; public ulong Routine; }
+
+        class DpcTarget
+        {
+            public ZhDpcSpikeRow Row;
+            public int Cpu;
+            public ulong StartTs;
+            public ulong EndTs;
+            public List<IsrHit> Hits;
+        }
+
+        static string ResolveDriver(Img[] imgs, ulong[] bases, ulong routine)
+        {
+            int idx = Array.BinarySearch(bases, routine);
+            if (idx < 0) idx = (~idx) - 1;
+            if (idx >= 0 && idx < imgs.Length && routine >= imgs[idx].Base && (routine - imgs[idx].Base) < imgs[idx].Size)
+                return imgs[idx].Name;
+            return "unknown";
+        }
+
+        // Checks whether any hardware ISR on the same CPU preempted the top DPC spikes (inclusive vs exclusive DPC time).
+        // Merges overlapping ISR intervals so nested higher-IRQL ISRs are never double-counted.
+        static void AnnotateNestedIsrPreemption(
+            List<Ev> events, Img[] imgs, ulong[] bases, ulong freq,
+            List<ZhDpcSpikeRow> spikes, List<ulong> spikeStarts, List<ulong> spikeEnds,
+            ZhDpcSpikeRow highestEv, ulong highStart, ulong highEnd)
+        {
+            List<DpcTarget> targets = new List<DpcTarget>(11);
+            for (int i = 0; i < spikes.Count; i++)
+            {
+                if (spikes[i].Kind == "DPC" && spikeEnds[i] > spikeStarts[i])
+                {
+                    DpcTarget t = new DpcTarget();
+                    t.Row = spikes[i];
+                    t.Cpu = spikes[i].Cpu;
+                    t.StartTs = spikeStarts[i];
+                    t.EndTs = spikeEnds[i];
+                    targets.Add(t);
+                }
+            }
+            if (highestEv != null && highestEv.Kind == "DPC" && highEnd > highStart)
+            {
+                DpcTarget t = new DpcTarget();
+                t.Row = highestEv;
+                t.Cpu = highestEv.Cpu;
+                t.StartTs = highStart;
+                t.EndTs = highEnd;
+                targets.Add(t);
+            }
+            if (targets.Count == 0) return;
+
+            bool[] cpuNeeded = new bool[256];
+            ulong minStart = ulong.MaxValue;
+            ulong maxEnd = 0;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                DpcTarget t = targets[i];
+                if (t.Cpu >= 0 && t.Cpu < 256) cpuNeeded[t.Cpu] = true;
+                if (t.StartTs < minStart) minStart = t.StartTs;
+                if (t.EndTs > maxEnd) maxEnd = t.EndTs;
+            }
+
+            for (int i = 0; i < events.Count; i++)
+            {
+                Ev ev = events[i];
+                if (ev.Kind != 1 || !cpuNeeded[ev.Cpu]) continue;
+                if (ev.StartTs == 0 || ev.EndTs <= ev.StartTs || (ev.EndTs - ev.StartTs) > freq) continue;
+                if (ev.EndTs <= minStart || ev.StartTs >= maxEnd) continue;
+                for (int j = 0; j < targets.Count; j++)
+                {
+                    DpcTarget t = targets[j];
+                    if (ev.Cpu != t.Cpu || ev.StartTs >= t.EndTs || ev.EndTs <= t.StartTs) continue;
+                    ulong ovS = ev.StartTs > t.StartTs ? ev.StartTs : t.StartTs;
+                    ulong ovE = ev.EndTs < t.EndTs ? ev.EndTs : t.EndTs;
+                    if (ovE > ovS)
+                    {
+                        if (t.Hits == null) t.Hits = new List<IsrHit>(4);
+                        IsrHit h; h.Start = ovS; h.End = ovE; h.Routine = ev.Routine;
+                        t.Hits.Add(h);
+                    }
+                }
+            }
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                DpcTarget t = targets[i];
+                if (t.Hits == null || t.Hits.Count == 0) continue;
+                t.Hits.Sort(delegate(IsrHit a, IsrHit b)
+                {
+                    int c = a.Start.CompareTo(b.Start);
+                    return c != 0 ? c : b.End.CompareTo(a.End);
+                });
+                ulong mergedTicks = 0;
+                ulong curS = t.Hits[0].Start;
+                ulong curE = t.Hits[0].End;
+                for (int k = 1; k < t.Hits.Count; k++)
+                {
+                    IsrHit h = t.Hits[k];
+                    if (h.Start <= curE)
+                    {
+                        if (h.End > curE) curE = h.End;
+                    }
+                    else
+                    {
+                        mergedTicks += (curE - curS);
+                        curS = h.Start;
+                        curE = h.End;
+                    }
+                }
+                mergedTicks += (curE - curS);
+
+                double preemptUs = (double)mergedTicks * 1000000.0 / (double)freq;
+                if (preemptUs > t.Row.Us) preemptUs = t.Row.Us;
+
+                Dictionary<string, ulong> drvTicks = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+                int hitCount = t.Hits.Count;
+                if (hitCount <= 128)
+                {
+                    // Coordinate-compressed sweep: credit each elementary slice solely to the innermost active ISR
+                    // (latest Start, breaking ties by earliest End) so nested higher-IRQL ISRs are never double-counted.
+                    ulong[] pts = new ulong[hitCount * 2];
+                    for (int k = 0; k < hitCount; k++)
+                    {
+                        pts[k * 2] = t.Hits[k].Start;
+                        pts[k * 2 + 1] = t.Hits[k].End;
+                    }
+                    Array.Sort(pts);
+                    for (int m = 0; m + 1 < pts.Length; m++)
+                    {
+                        ulong segS = pts[m];
+                        ulong segE = pts[m + 1];
+                        if (segE <= segS) continue;
+                        int innerIdx = -1;
+                        for (int k = 0; k < hitCount; k++)
+                        {
+                            IsrHit hk = t.Hits[k];
+                            if (hk.Start <= segS && hk.End >= segE)
+                            {
+                                if (innerIdx < 0 ||
+                                    hk.Start > t.Hits[innerIdx].Start ||
+                                    (hk.Start == t.Hits[innerIdx].Start && hk.End < t.Hits[innerIdx].End))
+                                {
+                                    innerIdx = k;
+                                }
+                            }
+                        }
+                        if (innerIdx >= 0)
+                        {
+                            string drv = ResolveDriver(imgs, bases, t.Hits[innerIdx].Routine);
+                            ulong segLen = segE - segS;
+                            ulong prev;
+                            drvTicks[drv] = drvTicks.TryGetValue(drv, out prev) ? (prev + segLen) : segLen;
+                        }
+                    }
+                }
+                else
+                {
+                    for (int k = 0; k < hitCount; k++)
+                    {
+                        string drv = ResolveDriver(imgs, bases, t.Hits[k].Routine);
+                        ulong dt = t.Hits[k].End - t.Hits[k].Start;
+                        ulong prev;
+                        drvTicks[drv] = drvTicks.TryGetValue(drv, out prev) ? (prev + dt) : dt;
+                    }
+                }
+                string bestDrv = "";
+                ulong bestTicks = 0;
+                foreach (KeyValuePair<string, ulong> kv in drvTicks)
+                {
+                    if (kv.Value > bestTicks || (kv.Value == bestTicks && string.CompareOrdinal(kv.Key, bestDrv) < 0))
+                    {
+                        bestTicks = kv.Value;
+                        bestDrv = kv.Key;
+                    }
+                }
+
+                t.Row.PreemptedIsrUs = preemptUs;
+                t.Row.ExclusiveUs = Math.Max(0.0, t.Row.Us - preemptUs);
+                t.Row.PreemptedByDriver = bestDrv;
+            }
         }
 
         static Dictionary<string, Acc> MergeAccByName(Acc[] arr, Img[] imgs)
@@ -3221,6 +4159,1097 @@ namespace ZeroHook.DpcBench
                 outList.Add(r);
             }
             return outList.ToArray();
+        }
+    }
+}
+
+// --- 7. SecNative (Handle-safe ACLs, Registry REG_LINK checks, Admin ownership checks, Handle-safe Cache Cleaner, 8.3 Expansion) ---
+namespace ZeroHook
+{
+    public sealed class CacheCleanResult
+    {
+        public int DeletedFiles;
+        public long FreedBytes;
+        public int SkippedFiles;
+        public int SkippedUnsafe;
+        public bool AbortedRootUnsafe;
+    }
+
+    public static class SecNative
+    {
+        const uint FILE_READ_ATTRIBUTES = 0x00000080u;
+        const uint FILE_WRITE_ATTRIBUTES = 0x00000100u;
+        const uint DELETE = 0x00010000u;
+        const uint READ_CONTROL = 0x00020000u;
+        const uint WRITE_DAC = 0x00040000u;
+        const uint FILE_SHARE_ALL = 0x00000001u | 0x00000002u | 0x00000004u;
+        const uint OPEN_EXISTING = 3u;
+        const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000u;
+        const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000u;
+        const uint FILE_ATTRIBUTE_READONLY = 0x00000001u;
+        const uint FILE_ATTRIBUTE_DIRECTORY = 0x00000010u;
+        const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400u;
+        const uint REG_OPTION_OPEN_LINK = 0x00000008u;
+        const uint KEY_QUERY_VALUE = 0x0001u;
+        const uint KEY_WOW64_64KEY = 0x0100u;
+        const uint REG_LINK = 6u;
+        const uint TOKEN_ADJUST_PRIVILEGES = 0x0020u;
+        const uint TOKEN_QUERY = 0x0008u;
+        const uint SE_PRIVILEGE_ENABLED = 0x00000002u;
+        const int DENY_READ_EXEC_MASK = 0x000200A9;
+
+        static readonly UIntPtr HKEY_CURRENT_USER = new UIntPtr(0x80000001u);
+        static readonly UIntPtr HKEY_LOCAL_MACHINE = new UIntPtr(0x80000002u);
+        static readonly UIntPtr HKEY_USERS = new UIntPtr(0x80000003u);
+        static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr(-1);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct BY_HANDLE_FILE_INFORMATION
+        {
+            public uint dwFileAttributes;
+            public uint ftCreationTimeLow, ftCreationTimeHigh;
+            public uint ftLastAccessTimeLow, ftLastAccessTimeHigh;
+            public uint ftLastWriteTimeLow, ftLastWriteTimeHigh;
+            public uint dwVolumeSerialNumber;
+            public uint nFileSizeHigh, nFileSizeLow;
+            public uint nNumberOfLinks;
+            public uint nFileIndexHigh, nFileIndexLow;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct FILE_BASIC_INFO
+        {
+            public long CreationTime;
+            public long LastAccessTime;
+            public long LastWriteTime;
+            public long ChangeTime;
+            public uint FileAttributes;
+            public uint Padding;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct FILE_DISPOSITION_INFO
+        {
+            public byte DeleteFile;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct WIN32_FIND_DATAW
+        {
+            public uint dwFileAttributes;
+            public uint ftCreationTimeLow, ftCreationTimeHigh;
+            public uint ftLastAccessTimeLow, ftLastAccessTimeHigh;
+            public uint ftLastWriteTimeLow, ftLastWriteTimeHigh;
+            public uint nFileSizeHigh, nFileSizeLow;
+            public uint dwReserved0, dwReserved1;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string cFileName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string cAlternateFileName;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct LUID { public uint LowPart; public int HighPart; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct TOKEN_PRIVILEGES
+        {
+            public uint PrivilegeCount;
+            public LUID Luid;
+            public uint Attributes;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern SafeFileHandle CreateFileW(
+            string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes,
+            uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetFileInformationByHandle(SafeFileHandle hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint GetFinalPathNameByHandleW(SafeFileHandle hFile, StringBuilder lpszFilePath, uint cchFilePath, uint dwFlags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle hFile, int fileInformationClass, ref FILE_BASIC_INFO info, uint bufferSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle hFile, int fileInformationClass, ref FILE_DISPOSITION_INFO info, uint bufferSize);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr FindFirstFileExW(string lpFileName, int fInfoLevelId, out WIN32_FIND_DATAW lpFindFileData, int fSearchOp, IntPtr lpSearchFilter, uint dwAdditionalFlags);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool FindNextFileW(IntPtr hFindFile, out WIN32_FIND_DATAW lpFindFileData);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool FindClose(IntPtr hFindFile);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint GetLongPathNameW(string lpszShortPath, StringBuilder lpszLongPath, uint cchBuffer);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint GetFileAttributesW(string lpFileName);
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr LocalFree(IntPtr hMem);
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentThread();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool ImpersonateSelf(int ImpersonationLevel);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool RevertToSelf();
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool OpenThreadToken(IntPtr threadHandle, uint desiredAccess, bool openAsSelf, out IntPtr tokenHandle);
+
+        const uint INVALID_FILE_ATTRIBUTES = 0xFFFFFFFFu;
+        const uint IO_REPARSE_TAG_CLOUD = 0x9000001Au;
+        const uint IO_REPARSE_TAG_CLOUD_MASK = 0x0000F000u;
+        static readonly object _privSync = new object();
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+        static extern int RegOpenKeyExW(UIntPtr hKey, string lpSubKey, uint ulOptions, uint samDesired, out IntPtr phkResult);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+        static extern int RegQueryValueExW(IntPtr hKey, string lpValueName, IntPtr lpReserved, out uint lpType, byte[] lpData, ref uint lpcbData);
+
+        [DllImport("advapi32.dll")]
+        static extern int RegCloseKey(IntPtr hKey);
+
+        [DllImport("advapi32.dll")]
+        static extern uint GetSecurityInfo(SafeFileHandle handle, int objectType, uint securityInfo, out IntPtr ppsidOwner, IntPtr ppsidGroup, out IntPtr ppDacl, IntPtr ppSacl, out IntPtr ppSecurityDescriptor);
+
+        [DllImport("advapi32.dll")]
+        static extern uint GetSecurityDescriptorLength(IntPtr pSecurityDescriptor);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool LookupPrivilegeValueW(string lpSystemName, string lpName, out LUID lpLuid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool AdjustTokenPrivileges(IntPtr tokenHandle, bool disableAllPrivileges, ref TOKEN_PRIVILEGES newState, uint bufferLength, out TOKEN_PRIVILEGES previousState, out uint returnLength);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool AdjustTokenPrivileges(IntPtr tokenHandle, bool disableAllPrivileges, ref TOKEN_PRIVILEGES newState, uint bufferLength, IntPtr previousState, IntPtr returnLength);
+
+        sealed class HandleAccessRule : AccessRule
+        {
+            public HandleAccessRule(IdentityReference identity, int accessMask, bool isInherited, InheritanceFlags inheritanceFlags, PropagationFlags propagationFlags, AccessControlType type)
+                : base(identity, accessMask, isInherited, inheritanceFlags, propagationFlags, type) { }
+        }
+
+        sealed class HandleFileSecurity : NativeObjectSecurity
+        {
+            public HandleFileSecurity(SafeFileHandle handle)
+                : base(false, ResourceType.FileObject, handle, AccessControlSections.Access) { }
+
+            public override Type AccessRightType { get { return typeof(FileSystemRights); } }
+            public override Type AccessRuleType { get { return typeof(HandleAccessRule); } }
+            public override Type AuditRuleType { get { return typeof(FileSystemAuditRule); } }
+
+            public override AccessRule AccessRuleFactory(IdentityReference identityReference, int accessMask, bool isInherited, InheritanceFlags inheritanceFlags, PropagationFlags propagationFlags, AccessControlType type)
+            {
+                return new HandleAccessRule(identityReference, accessMask, isInherited, inheritanceFlags, propagationFlags, type);
+            }
+
+            public override AuditRule AuditRuleFactory(IdentityReference identityReference, int accessMask, bool isInherited, InheritanceFlags inheritanceFlags, PropagationFlags propagationFlags, AuditFlags flags)
+            {
+                return new FileSystemAuditRule(identityReference, (FileSystemRights)accessMask, inheritanceFlags, propagationFlags, flags);
+            }
+
+            public bool ApplyOrRestoreDeny(SafeFileHandle handle, bool applyDeny, bool interactiveOnly)
+            {
+                SecurityIdentifier worldSid = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+                SecurityIdentifier interSid = new SecurityIdentifier(WellKnownSidType.InteractiveSid, null);
+                if (applyDeny)
+                {
+                    if (interactiveOnly)
+                    {
+                        foreach (AccessRule r in GetAccessRules(true, false, typeof(SecurityIdentifier)))
+                        {
+                            if (r.AccessControlType == AccessControlType.Deny && r.IdentityReference.Value == "S-1-1-0")
+                            {
+                                RemoveAccessRuleSpecific(r);
+                            }
+                        }
+                        SetAccessRule(new HandleAccessRule(interSid, DENY_READ_EXEC_MASK, false, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Deny));
+                    }
+                    else
+                    {
+                        foreach (AccessRule r in GetAccessRules(true, false, typeof(SecurityIdentifier)))
+                        {
+                            if (r.AccessControlType == AccessControlType.Deny && r.IdentityReference.Value == "S-1-5-4")
+                            {
+                                RemoveAccessRuleSpecific(r);
+                            }
+                        }
+                        SetAccessRule(new HandleAccessRule(worldSid, DENY_READ_EXEC_MASK, false, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Deny));
+                    }
+                    Persist(handle, AccessControlSections.Access);
+                    return true;
+                }
+                else
+                {
+                    bool removed = false;
+                    foreach (AccessRule r in GetAccessRules(true, false, typeof(SecurityIdentifier)))
+                    {
+                        if (r.AccessControlType == AccessControlType.Deny)
+                        {
+                            string sidVal = r.IdentityReference.Value;
+                            if (sidVal == "S-1-1-0" || sidVal == "S-1-5-4")
+                            {
+                                RemoveAccessRuleSpecific(r);
+                                removed = true;
+                            }
+                        }
+                    }
+                    if (removed) Persist(handle, AccessControlSections.Access);
+                    return removed;
+                }
+            }
+        }
+
+        static bool IsLocalDrivePath(string p)
+        {
+            if (string.IsNullOrWhiteSpace(p) || p.Length < 3) return false;
+            if (p.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+            char c = p[0];
+            return ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) && p[1] == ':' && p[2] == '\\';
+        }
+
+        static string ToExtendedPath(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return fullPath;
+            if (fullPath.StartsWith(@"\\?\", StringComparison.Ordinal)) return fullPath;
+            return @"\\?\" + fullPath;
+        }
+
+        static string GetFinalPathClean(SafeFileHandle handle)
+        {
+            return GetFinalPathClean(handle, new StringBuilder(1024));
+        }
+
+        static string GetFinalPathClean(SafeFileHandle handle, StringBuilder sb)
+        {
+            sb.Clear();
+            uint len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, 0);
+            if (len == 0) return "";
+            if (len >= (uint)sb.Capacity)
+            {
+                if (len > 32768u) return "";
+                sb.Clear();
+                sb.EnsureCapacity((int)len + 2);
+                len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, 0);
+                if (len == 0 || len >= (uint)sb.Capacity) return "";
+            }
+            string s = sb.ToString();
+            if (s.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + s.Substring(8);
+            if (s.StartsWith(@"\\?\", StringComparison.Ordinal)) return s.Substring(4);
+            return s;
+        }
+
+        static bool IsAdminOrSystemSid(string sid)
+        {
+            if (string.IsNullOrEmpty(sid)) return false;
+            return sid == "S-1-5-32-544" ||
+                   sid == "S-1-5-18" ||
+                   sid == "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+        }
+
+        static bool IsCloudPlaceholderTag(uint tag)
+        {
+            return (tag & ~IO_REPARSE_TAG_CLOUD_MASK) == IO_REPARSE_TAG_CLOUD;
+        }
+
+        static bool TryGetReparseTag(string fullPath, out uint tag)
+        {
+            tag = 0;
+            if (string.IsNullOrEmpty(fullPath)) return false;
+            string trimmed = fullPath.TrimEnd('\\');
+            if (trimmed.Length <= 3) return false;
+            WIN32_FIND_DATAW fd;
+            IntPtr fh = FindFirstFileExW(ToExtendedPath(trimmed), 1, out fd, 0, IntPtr.Zero, 0);
+            if (fh == IntPtr.Zero || fh == new IntPtr(-1)) return false;
+            try
+            {
+                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0) return false;
+                tag = fd.dwReserved0;
+                return true;
+            }
+            finally
+            {
+                FindClose(fh);
+            }
+        }
+
+        static bool IsSafeCloudReparsePath(string fullPath, SafeFileHandle existingHandle)
+        {
+            uint tag;
+            if (!TryGetReparseTag(fullPath, out tag) || !IsCloudPlaceholderTag(tag)) return false;
+            string expected = ExpandShortPath(fullPath).TrimEnd('\\');
+            if (existingHandle != null && !existingHandle.IsInvalid)
+            {
+                string fin = GetFinalPathClean(existingHandle).TrimEnd('\\');
+                return !string.IsNullOrEmpty(fin) && string.Equals(fin, expected, StringComparison.OrdinalIgnoreCase);
+            }
+            using (SafeFileHandle h = CreateFileW(
+                ToExtendedPath(fullPath),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_ALL,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero))
+            {
+                if (h.IsInvalid) return false;
+                string fin = GetFinalPathClean(h).TrimEnd('\\');
+                return !string.IsNullOrEmpty(fin) && string.Equals(fin, expected, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        // Returns true if path is a symlink, junction, mount point, unknown reparse point, or fails access check.
+        // Returns false for non-existent paths, normal files/dirs, and in-place OneDrive cloud tags whose final path matches.
+        public static bool IsUnsafeReparsePoint(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string full;
+            try { full = Path.GetFullPath(path); } catch { return true; }
+            if (!IsLocalDrivePath(full)) return true;
+            uint attrs = GetFileAttributesW(ToExtendedPath(full));
+            if (attrs == INVALID_FILE_ATTRIBUTES)
+            {
+                int err = Marshal.GetLastWin32Error();
+                return !(err == 2 || err == 3);
+            }
+            if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) == 0) return false;
+            return !IsSafeCloudReparsePath(full, null);
+        }
+
+        public static bool HasUnsafeReparsePointInChain(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            try
+            {
+                string cur = Path.GetFullPath(path).TrimEnd('\\');
+                while (cur.Length > 3)
+                {
+                    if (IsUnsafeReparsePoint(cur)) return true;
+                    string par = Path.GetDirectoryName(cur);
+                    if (string.IsNullOrEmpty(par) || string.Equals(par, cur, StringComparison.OrdinalIgnoreCase)) break;
+                    cur = par;
+                }
+                return false;
+            }
+            catch { return true; }
+        }
+
+        static bool TryEnablePrivilegeOnToken(IntPtr hToken, string privName, out TOKEN_PRIVILEGES prevState)
+        {
+            prevState = new TOKEN_PRIVILEGES();
+            if (hToken == IntPtr.Zero) return false;
+            try
+            {
+                LUID luid;
+                if (!LookupPrivilegeValueW(null, privName, out luid)) return false;
+                TOKEN_PRIVILEGES tp = new TOKEN_PRIVILEGES();
+                tp.PrivilegeCount = 1u;
+                tp.Luid = luid;
+                tp.Attributes = SE_PRIVILEGE_ENABLED;
+                uint retLen = 0;
+                return AdjustTokenPrivileges(hToken, false, ref tp, (uint)Marshal.SizeOf(typeof(TOKEN_PRIVILEGES)), out prevState, out retLen) &&
+                       Marshal.GetLastWin32Error() == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static bool TryEnablePrivilege(string privName, out IntPtr hToken, out TOKEN_PRIVILEGES prevState)
+        {
+            hToken = IntPtr.Zero;
+            prevState = new TOKEN_PRIVILEGES();
+            try
+            {
+                if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out hToken) || hToken == IntPtr.Zero)
+                    return false;
+                if (!TryEnablePrivilegeOnToken(hToken, privName, out prevState))
+                {
+                    CloseHandle(hToken);
+                    hToken = IntPtr.Zero;
+                    return false;
+                }
+                return true;
+            }
+            catch
+            {
+                if (hToken != IntPtr.Zero) { CloseHandle(hToken); hToken = IntPtr.Zero; }
+                return false;
+            }
+        }
+
+        static void RestorePrivilege(IntPtr hToken, TOKEN_PRIVILEGES prevState)
+        {
+            if (hToken == IntPtr.Zero) return;
+            try
+            {
+                if (prevState.PrivilegeCount > 0u)
+                    AdjustTokenPrivileges(hToken, false, ref prevState, 0u, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch { }
+            finally
+            {
+                CloseHandle(hToken);
+            }
+        }
+
+        // Walks every existing prefix component of subKeyPath with REG_OPTION_OPEN_LINK and returns true if any
+        // component is a REG_LINK registry symbolic link (or if input/access fails closed).
+        public static bool HasRegistrySymLink(string hiveName, string subKeyPath)
+        {
+            if (string.IsNullOrWhiteSpace(hiveName) || string.IsNullOrWhiteSpace(subKeyPath)) return true;
+            if (subKeyPath.IndexOf('\0') >= 0 || subKeyPath.Contains("..")) return true;
+            UIntPtr root;
+            string h = hiveName.Trim().TrimEnd(':').ToUpperInvariant();
+            if (h == "HKCU" || h == "HKEY_CURRENT_USER") root = HKEY_CURRENT_USER;
+            else if (h == "HKU" || h == "HKEY_USERS") root = HKEY_USERS;
+            else if (h == "HKLM" || h == "HKEY_LOCAL_MACHINE") root = HKEY_LOCAL_MACHINE;
+            else return true;
+
+            string[] parts = subKeyPath.Trim('\\').Split(new char[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return false;
+            StringBuilder cur = new StringBuilder(subKeyPath.Length);
+            bool isHkcu = (h == "HKCU" || h == "HKEY_CURRENT_USER");
+            bool isHku = (h == "HKU" || h == "HKEY_USERS");
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (i > 0) cur.Append('\\');
+                cur.Append(parts[i]);
+                bool isBuiltInClassesLink =
+                    (isHkcu && i == 1 &&
+                     string.Equals(parts[0], "Software", StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(parts[1], "Classes", StringComparison.OrdinalIgnoreCase)) ||
+                    (isHku && i == 2 &&
+                     parts[0].StartsWith("S-1-", StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(parts[1], "Software", StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(parts[2], "Classes", StringComparison.OrdinalIgnoreCase));
+                IntPtr hKey = IntPtr.Zero;
+                int rc = RegOpenKeyExW(root, cur.ToString(), REG_OPTION_OPEN_LINK, KEY_QUERY_VALUE | KEY_WOW64_64KEY, out hKey);
+                if (rc == 2 || rc == 3) return false; // ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND
+                if (rc == 5 && isBuiltInClassesLink) continue; // Kernel-protected Windows Software\Classes -> <SID>_Classes link
+                if (rc != 0 || hKey == IntPtr.Zero) return true; // fail closed on access denied or error
+                try
+                {
+                    uint valType = 0, cbData = 0;
+                    int qrc = RegQueryValueExW(hKey, "SymbolicLinkValue", IntPtr.Zero, out valType, null, ref cbData);
+                    if ((qrc == 0 || qrc == 234) && valType == REG_LINK)
+                    {
+                        if (!isBuiltInClassesLink) return true;
+                        // Windows' own HKCU\Software\Classes / HKU\<SID>\Software\Classes is a REG_LINK to \Registry\User\<SID>_Classes;
+                        // verify the target strictly stays inside that user's _Classes hive and never redirects to HKLM or another hive.
+                        if (cbData == 0 || cbData > 2048u) return true;
+                        byte[] buf = new byte[cbData];
+                        uint cbRead = cbData;
+                        if (RegQueryValueExW(hKey, "SymbolicLinkValue", IntPtr.Zero, out valType, buf, ref cbRead) != 0 || valType != REG_LINK)
+                            return true;
+                        string linkTarget = Encoding.Unicode.GetString(buf, 0, (int)cbRead).TrimEnd('\0');
+                        if (isHku)
+                        {
+                            string expected = @"\Registry\User\" + parts[0] + "_Classes";
+                            if (!string.Equals(linkTarget, expected, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
+                        else
+                        {
+                            string curSid = null;
+                            try { using (WindowsIdentity wi = WindowsIdentity.GetCurrent()) { if (wi != null && wi.User != null) curSid = wi.User.Value; } } catch { }
+                            if (!string.IsNullOrEmpty(curSid))
+                            {
+                                string expected = @"\Registry\User\" + curSid + "_Classes";
+                                if (!string.Equals(linkTarget, expected, StringComparison.OrdinalIgnoreCase)) return true;
+                            }
+                            else if (!linkTarget.StartsWith(@"\Registry\User\S-1-", StringComparison.OrdinalIgnoreCase) ||
+                                !linkTarget.EndsWith("_Classes", StringComparison.OrdinalIgnoreCase) ||
+                                linkTarget.IndexOf('\\', @"\Registry\User\".Length) >= 0)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    RegCloseKey(hKey);
+                }
+            }
+            return false;
+        }
+
+        // Returns true ONLY when path is not a reparse point, its Owner is Administrators/SYSTEM/TrustedInstaller,
+        // and its DACL grants no write/modify/take-ownership rights to any non-admin principal.
+        public static bool TestPathAdminOwnedOnly(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string full;
+            try { full = Path.GetFullPath(path); } catch { return false; }
+            if (!IsLocalDrivePath(full)) return false;
+            try
+            {
+                using (SafeFileHandle h = CreateFileW(
+                    ToExtendedPath(full),
+                    READ_CONTROL | FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_ALL,
+                    IntPtr.Zero,
+                    OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+                    IntPtr.Zero))
+                {
+                    if (h.IsInvalid) return false;
+                    BY_HANDLE_FILE_INFORMATION fi;
+                    if (!GetFileInformationByHandle(h, out fi)) return false;
+                    if ((fi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) return false;
+                    string finalPath = GetFinalPathClean(h).TrimEnd('\\');
+                    string expectedFull = ExpandShortPath(full).TrimEnd('\\');
+                    if (string.IsNullOrEmpty(finalPath) || !string.Equals(finalPath, expectedFull, StringComparison.OrdinalIgnoreCase))
+                        return false;
+                    IntPtr pOwner, pDacl, pSd;
+                    uint rc = GetSecurityInfo(h, 1, 1u | 4u, out pOwner, IntPtr.Zero, out pDacl, IntPtr.Zero, out pSd);
+                    if (rc != 0 || pSd == IntPtr.Zero) return false;
+                    byte[] sdBytes;
+                    try
+                    {
+                        uint len = GetSecurityDescriptorLength(pSd);
+                        if (len == 0 || len > 1048576u) return false;
+                        sdBytes = new byte[len];
+                        Marshal.Copy(pSd, sdBytes, 0, (int)len);
+                    }
+                    finally
+                    {
+                        LocalFree(pSd);
+                    }
+                    RawSecurityDescriptor rsd = new RawSecurityDescriptor(sdBytes, 0);
+                    if (rsd.Owner == null || !IsAdminOrSystemSid(rsd.Owner.Value)) return false;
+                    if (rsd.DiscretionaryAcl == null) return false;
+                    const int WriteBits = 0x00000002 | 0x00000004 | 0x00000010 | 0x00000040 | 0x00000100 |
+                                          0x00010000 | 0x00040000 | 0x00080000 | 0x10000000 | 0x40000000;
+                    for (int i = 0; i < rsd.DiscretionaryAcl.Count; i++)
+                    {
+                        GenericAce ace = rsd.DiscretionaryAcl[i];
+                        if (ace.AceType == AceType.AccessAllowed || ace.AceType == AceType.AccessAllowedObject ||
+                            ace.AceType == AceType.AccessAllowedCallback || ace.AceType == AceType.AccessAllowedCallbackObject)
+                        {
+                            KnownAce ka = ace as KnownAce;
+                            if (ka == null || ka.SecurityIdentifier == null) return false;
+                            // Standard Windows admin directories (Program Files, System32) carry an InheritOnly
+                            // CREATOR OWNER (S-1-3-0) GenericAll ACE that grants no direct access to this object.
+                            if ((ace.AceFlags & AceFlags.InheritOnly) != 0 && ka.SecurityIdentifier.Value == "S-1-3-0")
+                                continue;
+                            if (!IsAdminOrSystemSid(ka.SecurityIdentifier.Value) && (ka.AccessMask & WriteBits) != 0)
+                                return false;
+                        }
+                    }
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // Verifies on an open FILE_FLAG_OPEN_REPARSE_POINT handle that path is a regular non-reparse file,
+        // optionally single-link, whose canonical final path matches fullPath (and expectedRootPrefix if provided).
+        public static bool CheckFileSafeHandle(string path, string expectedRootPrefix, bool requireSingleLink)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string full;
+            try { full = Path.GetFullPath(path); } catch { return false; }
+            if (!IsLocalDrivePath(full)) return false;
+            try
+            {
+                using (SafeFileHandle h = CreateFileW(
+                    ToExtendedPath(full),
+                    FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_ALL,
+                    IntPtr.Zero,
+                    OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT,
+                    IntPtr.Zero))
+                {
+                    if (h.IsInvalid) return false;
+                    BY_HANDLE_FILE_INFORMATION fi;
+                    if (!GetFileInformationByHandle(h, out fi)) return false;
+                    if ((fi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) return false;
+                    if ((fi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && !IsSafeCloudReparsePath(full, h)) return false;
+                    if (requireSingleLink && fi.nNumberOfLinks > 1u) return false;
+                    string finalPath = GetFinalPathClean(h);
+                    string expectedFull = ExpandShortPath(full);
+                    if (string.IsNullOrEmpty(finalPath)) return false;
+                    if (!string.Equals(finalPath, expectedFull, StringComparison.OrdinalIgnoreCase)) return false;
+                    if (!string.IsNullOrWhiteSpace(expectedRootPrefix))
+                    {
+                        string root = ExpandShortPath(expectedRootPrefix).TrimEnd('\\') + "\\";
+                        if (!finalPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return false;
+                    }
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static bool IsProtectedRootRedirect(string finalPath, string expectedFull)
+        {
+            string[] roots = new string[] {
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
+            };
+            for (int i = 0; i < roots.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(roots[i])) continue;
+                string r = roots[i].TrimEnd('\\') + "\\";
+                if (finalPath.StartsWith(r, StringComparison.OrdinalIgnoreCase) &&
+                    !expectedFull.StartsWith(r, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        // Opens the target DLL with FILE_FLAG_OPEN_REPARSE_POINT, validates handle attributes/link-count/final path,
+        // and applies or removes ZeroHook's Deny ReadAndExecute ACE directly on that open handle (zero TOCTOU).
+        public static bool ApplyOrRestoreDenyReadExecHandle(
+            string path, bool applyDeny, bool interactiveOnly, bool requireSingleLink, bool requireExactFinalPath)
+        {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Empty DLL path.");
+            string full = Path.GetFullPath(path);
+            if (!IsLocalDrivePath(full)) throw new UnauthorizedAccessException("Refused non-local DLL path: " + path);
+            string expectedFull = ExpandShortPath(full);
+
+            bool impersonated = false;
+            IntPtr threadToken = IntPtr.Zero;
+            bool lockTaken = false;
+            IntPtr procToken = IntPtr.Zero;
+            TOKEN_PRIVILEGES prevBackup = new TOKEN_PRIVILEGES();
+            bool backupEnabled = false;
+            TOKEN_PRIVILEGES prevRestore = new TOKEN_PRIVILEGES();
+            bool restoreEnabled = false;
+            try
+            {
+                SafeFileHandle h = CreateFileW(
+                    ToExtendedPath(full),
+                    READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_ALL,
+                    IntPtr.Zero,
+                    OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+                    IntPtr.Zero);
+                int openErr = h.IsInvalid ? Marshal.GetLastWin32Error() : 0;
+                if (h.IsInvalid && openErr == 5)
+                {
+                    h.Dispose();
+                    // Prefer thread-scoped impersonation token so SeBackupPrivilege/SeRestorePrivilege never mutate
+                    // the process-wide token across concurrent threads; fall back to locked process token only if needed.
+                    if (ImpersonateSelf(2)) // SecurityImpersonation
+                    {
+                        impersonated = true;
+                        if (OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, true, out threadToken) && threadToken != IntPtr.Zero)
+                        {
+                            TOKEN_PRIVILEGES tmp1, tmp2;
+                            TryEnablePrivilegeOnToken(threadToken, "SeBackupPrivilege", out tmp1);
+                            TryEnablePrivilegeOnToken(threadToken, "SeRestorePrivilege", out tmp2);
+                        }
+                    }
+                    else
+                    {
+                        System.Threading.Monitor.Enter(_privSync, ref lockTaken);
+                        if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out procToken) && procToken != IntPtr.Zero)
+                        {
+                            backupEnabled = TryEnablePrivilegeOnToken(procToken, "SeBackupPrivilege", out prevBackup);
+                            restoreEnabled = TryEnablePrivilegeOnToken(procToken, "SeRestorePrivilege", out prevRestore);
+                        }
+                    }
+                    h = CreateFileW(
+                        ToExtendedPath(full),
+                        READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES,
+                        FILE_SHARE_ALL,
+                        IntPtr.Zero,
+                        OPEN_EXISTING,
+                        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+                        IntPtr.Zero);
+                    openErr = h.IsInvalid ? Marshal.GetLastWin32Error() : 0;
+                }
+                if (h.IsInvalid)
+                {
+                    h.Dispose();
+                    throw new Win32Exception(openErr);
+                }
+                using (h)
+                {
+                    BY_HANDLE_FILE_INFORMATION fi;
+                    if (!GetFileInformationByHandle(h, out fi))
+                        throw new Win32Exception(Marshal.GetLastWin32Error());
+                    if ((fi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                        throw new UnauthorizedAccessException("Refused reparse-point DLL path: " + path);
+                    if ((fi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                        throw new UnauthorizedAccessException("Refused directory target for DLL ACL: " + path);
+                    if (requireSingleLink && fi.nNumberOfLinks > 1u)
+                        throw new UnauthorizedAccessException("Refused multi-link DLL path: " + path);
+
+                    string finalPath = GetFinalPathClean(h);
+                    if (string.IsNullOrEmpty(finalPath) || !IsLocalDrivePath(finalPath))
+                        throw new UnauthorizedAccessException("Refused unverifiable final DLL path: " + path);
+
+                    if (!requireSingleLink && fi.nNumberOfLinks > 1u)
+                    {
+                        // Legitimate admin-owned hardlink (e.g. DriverStore <-> System32): GetFinalPathNameByHandleW
+                        // returns one of the sibling link names; verify same DLL filename and admin-owned canonical folder.
+                        if (!string.Equals(Path.GetFileName(finalPath), Path.GetFileName(expectedFull), StringComparison.OrdinalIgnoreCase))
+                            throw new UnauthorizedAccessException("Refused renamed hardlinked DLL target: " + path);
+                        string finalDir = Path.GetDirectoryName(finalPath);
+                        if (string.IsNullOrEmpty(finalDir) || !TestPathAdminOwnedOnly(finalDir))
+                            throw new UnauthorizedAccessException("Refused hardlinked DLL resolving outside admin-owned directory: " + path);
+                    }
+                    else if (requireExactFinalPath)
+                    {
+                        if (!string.Equals(finalPath, expectedFull, StringComparison.OrdinalIgnoreCase))
+                            throw new UnauthorizedAccessException("Refused redirected DLL path: " + path);
+                    }
+                    else
+                    {
+                        if (!string.Equals(Path.GetFileName(finalPath), Path.GetFileName(expectedFull), StringComparison.OrdinalIgnoreCase))
+                            throw new UnauthorizedAccessException("Refused renamed final DLL target: " + path);
+                        if (IsProtectedRootRedirect(finalPath, expectedFull))
+                            throw new UnauthorizedAccessException("Refused DLL target redirecting into protected system directory: " + path);
+                    }
+
+                    HandleFileSecurity sec = new HandleFileSecurity(h);
+                    return sec.ApplyOrRestoreDeny(h, applyDeny, interactiveOnly);
+                }
+            }
+            finally
+            {
+                if (threadToken != IntPtr.Zero) CloseHandle(threadToken);
+                if (impersonated) try { RevertToSelf(); } catch { }
+                if (procToken != IntPtr.Zero)
+                {
+                    try
+                    {
+                        if (restoreEnabled && prevRestore.PrivilegeCount > 0u)
+                            AdjustTokenPrivileges(procToken, false, ref prevRestore, 0u, IntPtr.Zero, IntPtr.Zero);
+                        if (backupEnabled && prevBackup.PrivilegeCount > 0u)
+                            AdjustTokenPrivileges(procToken, false, ref prevBackup, 0u, IntPtr.Zero, IntPtr.Zero);
+                    }
+                    catch { }
+                    finally { CloseHandle(procToken); }
+                }
+                if (lockTaken) System.Threading.Monitor.Exit(_privSync);
+            }
+        }
+
+        // Expands 8.3 short filenames (e.g. C:\PROGRA~1\...) even if trailing path segments do not yet exist.
+        public static string ExpandShortPath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return path;
+            string full;
+            try { full = Path.GetFullPath(path); } catch { return path; }
+            if (!IsLocalDrivePath(full)) return full;
+            string cur = full.TrimEnd('\\');
+            if (cur.Length == 2 && cur[1] == ':') cur += "\\";
+            List<string> tail = new List<string>();
+            while (cur.Length > 3 && !File.Exists(cur) && !Directory.Exists(cur))
+            {
+                string leaf = Path.GetFileName(cur);
+                string par = Path.GetDirectoryName(cur);
+                if (string.IsNullOrEmpty(par) || string.Equals(par, cur, StringComparison.OrdinalIgnoreCase)) break;
+                tail.Add(leaf);
+                cur = par;
+            }
+            if (File.Exists(cur) || Directory.Exists(cur))
+            {
+                StringBuilder sb = new StringBuilder(1024);
+                uint len = GetLongPathNameW(cur, sb, (uint)sb.Capacity);
+                if (len >= (uint)sb.Capacity && len <= 32768u)
+                {
+                    sb.EnsureCapacity((int)len + 2);
+                    len = GetLongPathNameW(cur, sb, (uint)sb.Capacity);
+                }
+                if (len > 0 && len < (uint)sb.Capacity) cur = sb.ToString();
+            }
+            for (int i = tail.Count - 1; i >= 0; i--)
+                cur = Path.Combine(cur, tail[i]);
+            return cur;
+        }
+
+        static bool HasAnyAncestorReparsePoint(string fullPath)
+        {
+            try
+            {
+                string cur = fullPath.TrimEnd('\\');
+                while (cur.Length > 3)
+                {
+                    uint attrs = GetFileAttributesW(ToExtendedPath(cur));
+                    if (attrs == INVALID_FILE_ATTRIBUTES)
+                    {
+                        int err = Marshal.GetLastWin32Error();
+                        if (err != 2 && err != 3) return true; // fail closed on ERROR_ACCESS_DENIED etc.
+                    }
+                    else if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                    {
+                        return true;
+                    }
+                    string par = Path.GetDirectoryName(cur);
+                    if (string.IsNullOrEmpty(par) || string.Equals(par, cur, StringComparison.OrdinalIgnoreCase)) break;
+                    cur = par;
+                }
+            }
+            catch { return true; }
+            return false;
+        }
+
+        static bool ClearReadOnlyOnHandle(SafeFileHandle h, uint curAttrs)
+        {
+            if ((curAttrs & FILE_ATTRIBUTE_READONLY) == 0) return true;
+            FILE_BASIC_INFO bi = new FILE_BASIC_INFO();
+            uint nextAttrs = curAttrs & ~FILE_ATTRIBUTE_READONLY;
+            if (nextAttrs == 0) nextAttrs = 0x00000080u; // FILE_ATTRIBUTE_NORMAL
+            bi.FileAttributes = nextAttrs;
+            return SetFileInformationByHandle(h, 0, ref bi, (uint)Marshal.SizeOf(typeof(FILE_BASIC_INFO)));
+        }
+
+        static bool MarkDeleteOnHandle(SafeFileHandle h)
+        {
+            FILE_DISPOSITION_INFO di = new FILE_DISPOSITION_INFO();
+            di.DeleteFile = 1;
+            return SetFileInformationByHandle(h, 4, ref di, (uint)Marshal.SizeOf(typeof(FILE_DISPOSITION_INFO)));
+        }
+
+        // Handle-based recursive cache cleaner: verifies every directory and file on an open FILE_FLAG_OPEN_REPARSE_POINT
+        // handle (GetFileInformationByHandle + GetFinalPathNameByHandleW) and clears ReadOnly / deletes via
+        // SetFileInformationByHandle on that same verified handle (immune to junction-swap TOCTOU).
+        public static CacheCleanResult CleanCacheDirectorySafe(string rootPath)
+        {
+            CacheCleanResult res = new CacheCleanResult();
+            if (string.IsNullOrWhiteSpace(rootPath)) { res.AbortedRootUnsafe = true; return res; }
+            string rootFull;
+            try { rootFull = ExpandShortPath(rootPath).TrimEnd('\\'); }
+            catch { res.AbortedRootUnsafe = true; return res; }
+            if (!IsLocalDrivePath(rootFull + "\\") || rootFull.Length <= 3) { res.AbortedRootUnsafe = true; return res; }
+            if (!Directory.Exists(rootFull)) return res;
+            if (HasAnyAncestorReparsePoint(rootFull)) { res.AbortedRootUnsafe = true; return res; }
+            StringBuilder pathSb = new StringBuilder(1024);
+
+            using (SafeFileHandle rootH = CreateFileW(
+                ToExtendedPath(rootFull),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_ALL,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero))
+            {
+                if (rootH.IsInvalid) { res.AbortedRootUnsafe = true; return res; }
+                BY_HANDLE_FILE_INFORMATION rfi;
+                if (!GetFileInformationByHandle(rootH, out rfi) ||
+                    (rfi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+                    (rfi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                {
+                    res.AbortedRootUnsafe = true;
+                    return res;
+                }
+                string rootFinal = GetFinalPathClean(rootH, pathSb).TrimEnd('\\');
+                if (!string.Equals(rootFinal, rootFull, StringComparison.OrdinalIgnoreCase))
+                {
+                    res.AbortedRootUnsafe = true;
+                    return res;
+                }
+            }
+
+            string rootPrefix = rootFull + "\\";
+            Stack<KeyValuePair<string, int>> stack = new Stack<KeyValuePair<string, int>>();
+            List<string> subDirs = new List<string>();
+            stack.Push(new KeyValuePair<string, int>(rootFull, 0));
+            int visited = 0;
+
+            while (stack.Count > 0 && visited < 250000)
+            {
+                KeyValuePair<string, int> item = stack.Pop();
+                string curDir = item.Key;
+                int depth = item.Value;
+                if (depth > 32) { res.SkippedUnsafe++; continue; }
+
+                // Verify the directory itself on a no-follow handle before enumerating it.
+                using (SafeFileHandle dirH = CreateFileW(
+                    ToExtendedPath(curDir),
+                    FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_ALL,
+                    IntPtr.Zero,
+                    OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                    IntPtr.Zero))
+                {
+                    if (dirH.IsInvalid) continue;
+                    BY_HANDLE_FILE_INFORMATION dfi;
+                    if (!GetFileInformationByHandle(dirH, out dfi) ||
+                        (dfi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+                        (dfi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                    {
+                        res.SkippedUnsafe++;
+                        continue;
+                    }
+                    string dirFinal = GetFinalPathClean(dirH, pathSb).TrimEnd('\\');
+                    if (!string.Equals(dirFinal, curDir, StringComparison.OrdinalIgnoreCase) ||
+                        (!string.Equals(dirFinal, rootFull, StringComparison.OrdinalIgnoreCase) &&
+                         !dirFinal.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        res.SkippedUnsafe++;
+                        continue;
+                    }
+                }
+
+                WIN32_FIND_DATAW fd;
+                IntPtr hFind = FindFirstFileExW(ToExtendedPath(curDir) + @"\*", 1, out fd, 0, IntPtr.Zero, 2u);
+                if (hFind == INVALID_HANDLE_VALUE) continue;
+                try
+                {
+                    do
+                    {
+                        string name = fd.cFileName;
+                        if (string.IsNullOrEmpty(name) || name == "." || name == "..") continue;
+                        visited++;
+                        if (visited > 250000) break;
+
+                        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                        {
+                            res.SkippedUnsafe++;
+                            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) res.SkippedFiles++;
+                            continue;
+                        }
+
+                        string childPath = curDir + "\\" + name;
+                        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                        {
+                            stack.Push(new KeyValuePair<string, int>(childPath, depth + 1));
+                            subDirs.Add(childPath);
+                        }
+                        else
+                        {
+                            bool wantRoClear = (fd.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0;
+                            string extChild = ToExtendedPath(childPath);
+                            SafeFileHandle fh = CreateFileW(
+                                extChild,
+                                DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+                                FILE_SHARE_ALL,
+                                IntPtr.Zero,
+                                OPEN_EXISTING,
+                                FILE_FLAG_OPEN_REPARSE_POINT,
+                                IntPtr.Zero);
+                            if (fh.IsInvalid && !wantRoClear && Marshal.GetLastWin32Error() == 5)
+                            {
+                                fh.Dispose();
+                                fh = CreateFileW(
+                                    extChild,
+                                    DELETE | FILE_READ_ATTRIBUTES,
+                                    FILE_SHARE_ALL,
+                                    IntPtr.Zero,
+                                    OPEN_EXISTING,
+                                    FILE_FLAG_OPEN_REPARSE_POINT,
+                                    IntPtr.Zero);
+                            }
+                            using (fh)
+                            {
+                                if (fh.IsInvalid)
+                                {
+                                    res.SkippedFiles++;
+                                    continue;
+                                }
+                                BY_HANDLE_FILE_INFORMATION ffi;
+                                if (!GetFileInformationByHandle(fh, out ffi) ||
+                                    (ffi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0)
+                                {
+                                    res.SkippedUnsafe++;
+                                    res.SkippedFiles++;
+                                    continue;
+                                }
+                                string fFinal = GetFinalPathClean(fh, pathSb);
+                                if (!string.Equals(fFinal, childPath, StringComparison.OrdinalIgnoreCase) ||
+                                    !fFinal.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    res.SkippedUnsafe++;
+                                    res.SkippedFiles++;
+                                    continue;
+                                }
+                                if ((ffi.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0)
+                                {
+                                    ClearReadOnlyOnHandle(fh, ffi.dwFileAttributes);
+                                }
+                                if (MarkDeleteOnHandle(fh))
+                                {
+                                    long fsize = ((long)ffi.nFileSizeHigh << 32) | ffi.nFileSizeLow;
+                                    res.DeletedFiles++;
+                                    res.FreedBytes += fsize;
+                                }
+                                else
+                                {
+                                    res.SkippedFiles++;
+                                }
+                            }
+                        }
+                    } while (FindNextFileW(hFind, out fd));
+                }
+                finally
+                {
+                    FindClose(hFind);
+                }
+            }
+
+            // Bottom-up empty subdirectory removal via verified open handle (never deletes rootFull).
+            for (int si = subDirs.Count - 1; si >= 0; si--)
+            {
+                string sub = subDirs[si];
+                if (!sub.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    using (SafeFileHandle sh = CreateFileW(
+                        ToExtendedPath(sub),
+                        DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+                        FILE_SHARE_ALL,
+                        IntPtr.Zero,
+                        OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                        IntPtr.Zero))
+                    {
+                        if (sh.IsInvalid) continue;
+                        BY_HANDLE_FILE_INFORMATION sfi;
+                        if (!GetFileInformationByHandle(sh, out sfi) ||
+                            (sfi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+                            (sfi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                            continue;
+                        string sFinal = GetFinalPathClean(sh, pathSb).TrimEnd('\\');
+                        if (!string.Equals(sFinal, sub, StringComparison.OrdinalIgnoreCase) ||
+                            !sFinal.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if ((sfi.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0)
+                            ClearReadOnlyOnHandle(sh, sfi.dwFileAttributes);
+                        MarkDeleteOnHandle(sh);
+                    }
+                }
+                catch { }
+            }
+
+            return res;
         }
     }
 }

@@ -6,7 +6,7 @@ Only the latest release of ZeroHook receives security fixes:
 
 | Version | Supported |
 | --- | --- |
-| Latest release (`1.3.x`) | Yes |
+| Latest release (`1.4.x`) | Yes |
 | Older releases | No |
 
 ## Reporting a Vulnerability
@@ -21,7 +21,7 @@ I will review the report, work on a fix privately, and credit you in the advisor
 ## In Scope
 
 Examples of issues that belong in a private security report:
-- Privilege escalation, symlink/junction/reparse-point attacks, or ACL weaknesses involving `C:\ProgramData\ZeroHook`, `C:\ProgramData\ZeroHook_StartupBackup`, Auto-Run (`ZeroHook_AutoBlock`), or `ZeroHook_LauncherReapply`.
+- Privilege escalation, symlink/junction/reparse-point attacks, or ACL weaknesses involving `C:\ProgramData\ZeroHook` (including `StartupBackup`, `Temp`, and `Profiles`), Auto-Run (`ZeroHook_AutoBlock`), or `ZeroHook_LauncherReapply`.
 - Bypassing update download verification (SHA-256, file validation, or version checks).
 - Command injection or unsafe argument handling across user-controlled paths, registry values, or profile imports.
 - Privacy or redaction leaks in **Save Report**, **Share System Scan**, or log files (user name, account email, display name, or PC name).
